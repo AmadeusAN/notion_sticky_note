@@ -1,11 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useLocale } from "../stores/languageStore";
 import { useModeStore } from "../stores/modeStore";
+import { useSettingsStore } from "../stores/settingsStore";
+import { themes } from "../themes";
+import { HoverCardAmbientCanvas } from "./HoverCardAmbientCanvas";
+import { apiFetchGalleryFeed } from "../services/tauriApi";
+import { listGallerySlides } from "../services/galleryDb";
 import { ARCHIVE_GROUP_ID, type Task, type TaskScheduleInput, type TaskUpdateInput } from "../types";
 import { todayIso } from "../services/taskDate";
 import {
+  computeCardGravityTilt,
   computeCellFocusScore,
   computeFocusTrackWeights,
+  computeHoverCardLayout,
   computeRoiFramePct,
   computeSmoothLensState,
   computeTrackOffsetsPct,
@@ -100,8 +115,19 @@ export function CalendarView({
   const [showUnscheduled, setShowUnscheduled] = useState(true);
   const focusStyle = useModeStore((s) => s.calendarFocusStyle);
   const focusSize = useModeStore((s) => s.calendarFocusSize);
+  const hoverScale = useModeStore((s) => s.calendarHoverScale);
+  const hoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
+  const galleryBackdropUrl = useModeStore((s) => s.activeGalleryBackdropUrl);
+  const galleryConfig = useModeStore((s) => s.galleryConfig);
+  const setActiveGalleryBackdropUrl = useModeStore((s) => s.setActiveGalleryBackdropUrl);
+  const setActiveGalleryBackdropBlob = useModeStore((s) => s.setActiveGalleryBackdropBlob);
   const toggleCalendarFocus = useModeStore((s) => s.toggleCalendarFocus);
+  const themeId = useSettingsStore((s) => s.theme);
+  const activeThemeMode: "dark" | "light" =
+    themes[themeId]?.mode === "light" ? "light" : "dark";
   const focusActive = focusStyle !== "off";
+  const effectiveBackdrop =
+    hoverBackdrop === "gallery" && !galleryBackdropUrl ? "sky" : hoverBackdrop;
   const [resizing, setResizing] = useState<{
     taskId: string;
     dayIso: string;
@@ -110,12 +136,18 @@ export function CalendarView({
   } | null>(null);
   const [daySpanResize, setDaySpanResize] = useState<{
     taskId: string;
+    taskTitle: string;
     startDate: string;
     origEndDate: string;
     previewEndDate: string;
     startTime: string | null;
     endTime: string | null;
     reminderAt: number | null;
+    startX: number;
+    startY: number;
+    clientX: number;
+    clientY: number;
+    active: boolean;
   } | null>(null);
   const daySpanResizeRef = useRef(daySpanResize);
   daySpanResizeRef.current = daySpanResize;
@@ -143,6 +175,42 @@ export function CalendarView({
       timeScrollRef.current.scrollTop = 7.5 * HOUR_HEIGHT;
     }
   }, [mode]);
+
+  useEffect(() => {
+    if (mode !== "month" || hoverBackdrop !== "gallery" || galleryBackdropUrl) return;
+    let alive = true;
+    if (galleryConfig.source === "local") {
+      void listGallerySlides()
+        .then((records) => {
+          if (alive && records[0]?.blob) {
+            setActiveGalleryBackdropBlob(records[0].blob);
+          }
+        })
+        .catch(() => {
+          // Silently keep sky vapor fallback when gallery storage is unavailable or empty.
+        });
+    } else {
+      void apiFetchGalleryFeed(galleryConfig)
+        .then((items) => {
+          if (alive && items[0]?.imageUrl) {
+            setActiveGalleryBackdropUrl(items[0].imageUrl);
+          }
+        })
+        .catch(() => {
+          // Silently keep sky vapor fallback on network/feed unavailability.
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [
+    mode,
+    hoverBackdrop,
+    galleryBackdropUrl,
+    galleryConfig,
+    setActiveGalleryBackdropBlob,
+    setActiveGalleryBackdropUrl,
+  ]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -175,69 +243,6 @@ export function CalendarView({
       window.removeEventListener("pointerup", onUp);
     };
   }, [resizing, onRescheduleTask]);
-
-  const isDaySpanResizing = Boolean(daySpanResize);
-  useEffect(() => {
-    if (!isDaySpanResizing) return;
-    const prevCursor = document.body.style.cursor;
-    const prevUserSelect = document.body.style.userSelect;
-    document.body.style.cursor = "ew-resize";
-    document.body.style.userSelect = "none";
-
-    const onMove = (e: PointerEvent) => {
-      const curr = daySpanResizeRef.current;
-      if (!curr) return;
-      const elements = document.elementsFromPoint(e.clientX, e.clientY);
-      let dayIso: string | null = null;
-      for (const el of elements) {
-        if (el instanceof HTMLElement && el.dataset.day && el.matches(".cal-day-cell, .cal-allday-cell")) {
-          dayIso = el.dataset.day;
-          break;
-        }
-      }
-      if (!dayIso) return;
-      const clampedEnd = clampResizeEndDate(curr.startDate, dayIso);
-      if (clampedEnd === curr.previewEndDate) return;
-      setDaySpanResize((prev) => (prev ? { ...prev, previewEndDate: clampedEnd } : null));
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setDaySpanResize(null);
-      }
-    };
-
-    const onUp = () => {
-      const current = daySpanResizeRef.current;
-      setDaySpanResize(null);
-      justResizedRef.current = true;
-      window.setTimeout(() => {
-        justResizedRef.current = false;
-      }, 0);
-      if (current && current.previewEndDate !== current.origEndDate) {
-        const isSingleDay = current.previewEndDate === current.startDate;
-        void onRescheduleTask(current.taskId, {
-          updateSchedule: true,
-          startDate: current.startDate,
-          endDate: isSingleDay ? null : current.previewEndDate,
-          startTime: isSingleDay ? current.startTime : null,
-          endTime: isSingleDay ? current.endTime : null,
-          reminderAt: current.reminderAt,
-        });
-      }
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("pointerup", onUp, { once: true });
-    return () => {
-      document.body.style.cursor = prevCursor;
-      document.body.style.userSelect = prevUserSelect;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("pointerup", onUp);
-    };
-  }, [isDaySpanResizing, onRescheduleTask]);
 
   const today = todayIso();
   const cursorDate = useMemo(() => parseIsoDate(cursorIso) ?? new Date(), [cursorIso]);
@@ -300,7 +305,11 @@ export function CalendarView({
   }, [moveDrag]);
 
   const effectiveSpans = useMemo(
-    () => applyTaskMovePreview(applyDaySpanResizePreview(spans, daySpanResize), movePreview),
+    () =>
+      applyTaskMovePreview(
+        applyDaySpanResizePreview(spans, daySpanResize?.active ? daySpanResize : null),
+        movePreview,
+      ),
     [spans, daySpanResize, movePreview],
   );
 
@@ -359,6 +368,7 @@ export function CalendarView({
   const smoothCurrentRef = useRef<{ x: number; y: number }>(defaultSmoothCoord);
   const focusRafRef = useRef<number | null>(null);
   const monthViewportRef = useRef<HTMLDivElement>(null);
+  const monthWeekdaysClipRef = useRef<HTMLDivElement>(null);
   const monthWeekdaysRef = useRef<HTMLDivElement>(null);
   const monthWeeksRef = useRef<HTMLDivElement>(null);
   const smoothBlurMaskRef = useRef<HTMLDivElement>(null);
@@ -368,6 +378,163 @@ export function CalendarView({
     dayCells: HTMLElement[];
     spanBars: HTMLElement[];
   }>({ cellContainers: [], dayCells: [], spanBars: [] });
+
+  const [hoveredCell, setHoveredCell] = useState<{
+    dayIso: string;
+    widthPx: number;
+    offsetLeftPx: number;
+    expandUp: boolean;
+    offsetTopPx: number;
+    offsetBottomPx: number;
+  } | null>(null);
+  const hoveredCardElRef = useRef<HTMLDivElement | null>(null);
+  const hoverSpringRafRef = useRef<number | null>(null);
+  const hoverSpringRef = useRef({
+    curr: { lift: 0, rx: 0, ry: 0, sheenX: 50, sheenY: 50 },
+    target: { lift: 0, rx: 0, ry: 0, sheenX: 50, sheenY: 50 },
+  });
+
+  const stopHoverSpring = useCallback(() => {
+    if (hoverSpringRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverSpringRafRef.current);
+      hoverSpringRafRef.current = null;
+    }
+  }, []);
+
+  const applyHoverCardVars = useCallback(
+    (
+      el: HTMLDivElement | null,
+      state: { lift: number; rx: number; ry: number; sheenX: number; sheenY: number },
+    ) => {
+      if (!el) return;
+      el.style.setProperty("--card-lift", state.lift.toFixed(3));
+      el.style.setProperty("--tilt-rx", `${state.rx.toFixed(2)}deg`);
+      el.style.setProperty("--tilt-ry", `${state.ry.toFixed(2)}deg`);
+      el.style.setProperty("--sheen-x", `${state.sheenX.toFixed(1)}%`);
+      el.style.setProperty("--sheen-y", `${state.sheenY.toFixed(1)}%`);
+    },
+    [],
+  );
+
+  const clearHoveredCell = useCallback(() => {
+    stopHoverSpring();
+    hoverSpringRef.current.curr = { lift: 0, rx: 0, ry: 0, sheenX: 50, sheenY: 50 };
+    hoverSpringRef.current.target = { lift: 0, rx: 0, ry: 0, sheenX: 50, sheenY: 50 };
+    setHoveredCell(null);
+  }, [stopHoverSpring]);
+
+  const startHoverSpring = useCallback(() => {
+    if (hoverSpringRafRef.current !== null) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const step = () => {
+      hoverSpringRafRef.current = null;
+      const { curr, target } = hoverSpringRef.current;
+      const alpha = reduced ? 1 : 0.2;
+      const next = {
+        lift: curr.lift + (target.lift - curr.lift) * alpha,
+        rx: curr.rx + (target.rx - curr.rx) * alpha,
+        ry: curr.ry + (target.ry - curr.ry) * alpha,
+        sheenX: curr.sheenX + (target.sheenX - curr.sheenX) * alpha,
+        sheenY: curr.sheenY + (target.sheenY - curr.sheenY) * alpha,
+      };
+      const settled =
+        Math.abs(target.lift - next.lift) < 0.002 &&
+        Math.abs(target.rx - next.rx) < 0.02 &&
+        Math.abs(target.ry - next.ry) < 0.02 &&
+        Math.abs(target.sheenX - next.sheenX) < 0.2 &&
+        Math.abs(target.sheenY - next.sheenY) < 0.2;
+      const committed = settled ? { ...target } : next;
+      hoverSpringRef.current.curr = committed;
+      applyHoverCardVars(hoveredCardElRef.current, committed);
+      if (!settled) {
+        hoverSpringRafRef.current = window.requestAnimationFrame(step);
+      }
+    };
+    hoverSpringRafRef.current = window.requestAnimationFrame(step);
+  }, [applyHoverCardVars]);
+
+  const updateHoveredCellFromPointer = useCallback(
+    (
+      dayIso: string,
+      _colIndex: number,
+      rowIndex: number,
+      cellEl: HTMLDivElement,
+      clientX: number,
+      clientY: number,
+    ) => {
+      if (mode !== "month" || moveDragRef.current || daySpanResizeRef.current) return;
+      const rect = cellEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const relX = (clientX - rect.left) / rect.width;
+      const relY = (clientY - rect.top) / rect.height;
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      const tilt = computeCardGravityTilt(relX, relY, reduced ? 0 : 5.5);
+
+      const vpRect = monthViewportRef.current?.getBoundingClientRect() ?? rect;
+      const layout = computeHoverCardLayout(rect, vpRect, hoverScale, 10);
+      const expandUp = rowIndex >= Math.max(0, monthWeeks.length - 1) || layout.expandUp;
+      const offsetTopPx = expandUp ? 0 : layout.offsetTopPx;
+      const offsetBottomPx = expandUp
+        ? Math.max(layout.offsetBottomPx, Math.max(0, rect.bottom - (vpRect.bottom - 14)))
+        : 0;
+
+      hoverSpringRef.current.target = {
+        lift: 1,
+        rx: tilt.rotateXDeg,
+        ry: tilt.rotateYDeg,
+        sheenX: tilt.sheenXPct,
+        sheenY: tilt.sheenYPct,
+      };
+
+      setHoveredCell((prev) => {
+        if (prev?.dayIso !== dayIso) {
+          hoverSpringRef.current.curr = {
+            lift: 0,
+            rx: tilt.rotateXDeg * 0.35,
+            ry: tilt.rotateYDeg * 0.35,
+            sheenX: tilt.sheenXPct,
+            sheenY: tilt.sheenYPct,
+          };
+          return {
+            dayIso,
+            widthPx: layout.widthPx,
+            offsetLeftPx: layout.offsetLeftPx,
+            expandUp,
+            offsetTopPx,
+            offsetBottomPx,
+          };
+        }
+        if (
+          Math.abs(prev.widthPx - layout.widthPx) < 0.8 &&
+          Math.abs(prev.offsetLeftPx - layout.offsetLeftPx) < 0.8 &&
+          prev.expandUp === expandUp &&
+          Math.abs(prev.offsetTopPx - offsetTopPx) < 0.8 &&
+          Math.abs(prev.offsetBottomPx - offsetBottomPx) < 0.8
+        ) {
+          return prev;
+        }
+        return {
+          dayIso,
+          widthPx: layout.widthPx,
+          offsetLeftPx: layout.offsetLeftPx,
+          expandUp,
+          offsetTopPx,
+          offsetBottomPx,
+        };
+      });
+      startHoverSpring();
+    },
+    [mode, monthWeeks.length, hoverScale, startHoverSpring],
+  );
+
+  useEffect(() => {
+    if (mode !== "month" || moveDrag?.active || Boolean(daySpanResize?.active)) {
+      clearHoveredCell();
+    }
+  }, [mode, moveDrag?.active, daySpanResize?.active, clearHoveredCell]);
+
+  useEffect(() => () => stopHoverSpring(), [stopHoverSpring]);
 
   const refreshMosaicDomCache = useCallback(() => {
     const weeksEl = monthWeeksRef.current;
@@ -425,8 +592,18 @@ export function CalendarView({
     (x: number, y: number) => {
       const weeksEl = monthWeeksRef.current;
       const weekdaysEl = monthWeekdaysRef.current;
+      const weekdaysClipEl = monthWeekdaysClipRef.current;
+      const vpEl = monthViewportRef.current;
       const maskEl = smoothBlurMaskRef.current;
       const roiEl = roiFrameRef.current;
+      if (weekdaysClipEl && (weekdaysClipEl.scrollLeft !== 0 || weekdaysClipEl.scrollTop !== 0)) {
+        weekdaysClipEl.scrollLeft = 0;
+        weekdaysClipEl.scrollTop = 0;
+      }
+      if (vpEl && (vpEl.scrollLeft !== 0 || vpEl.scrollTop !== 0)) {
+        vpEl.scrollLeft = 0;
+        vpEl.scrollTop = 0;
+      }
       if (!weeksEl) return;
 
       const s = computeSmoothLensState(x, y, Math.max(1, monthWeeks.length), 1.42, 1.38, focusSize);
@@ -583,7 +760,6 @@ export function CalendarView({
     resetFocusStyles,
     applySmoothFrame,
     applyMosaicFrame,
-    spans.length,
   ]);
 
   useEffect(() => {
@@ -595,6 +771,7 @@ export function CalendarView({
   }, [
     mode,
     focusStyle,
+    spans.length,
     daySpanResize?.previewEndDate,
     movePreview?.startDate,
     movePreview?.endDate,
@@ -605,15 +782,23 @@ export function CalendarView({
   const beginDaySpanResize = (e: ReactPointerEvent, span: TaskSpan) => {
     e.preventDefault();
     e.stopPropagation();
-    setDaySpanResize({
+    const next = {
       taskId: span.task.id,
+      taskTitle: span.task.title,
       startDate: span.startDate,
       origEndDate: span.endDate,
       previewEndDate: span.endDate,
       startTime: span.startTime,
       endTime: span.endTime,
       reminderAt: span.task.reminderAt ?? null,
-    });
+      startX: e.clientX,
+      startY: e.clientY,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      active: false,
+    };
+    daySpanResizeRef.current = next;
+    setDaySpanResize(next);
   };
 
   const renderSpanResizeHandle = (span: TaskSpan) => (
@@ -672,6 +857,91 @@ export function CalendarView({
     [focusStyle, mode, startFocusSpring],
   );
 
+  const isDaySpanResizing = Boolean(daySpanResize);
+  useEffect(() => {
+    if (!isDaySpanResizing) return;
+    let cursorApplied = false;
+    let prevCursor = "";
+    let prevUserSelect = "";
+
+    const onMove = (e: PointerEvent) => {
+      const curr = daySpanResizeRef.current;
+      if (!curr) return;
+      if (!curr.active && Math.hypot(e.clientX - curr.startX, e.clientY - curr.startY) < 6) {
+        return;
+      }
+      if (!cursorApplied) {
+        prevCursor = document.body.style.cursor;
+        prevUserSelect = document.body.style.userSelect;
+        document.body.style.cursor = "ew-resize";
+        document.body.style.userSelect = "none";
+        cursorApplied = true;
+      }
+      updateMonthFocusAtPoint(e.clientX, e.clientY);
+      const elements = document.elementsFromPoint(e.clientX, e.clientY);
+      let dayIso: string | null = null;
+      for (const el of elements) {
+        if (el instanceof HTMLElement && el.dataset.day && el.matches(".cal-day-cell, .cal-allday-cell")) {
+          dayIso = el.dataset.day;
+          break;
+        }
+      }
+      const nextEnd = dayIso ? clampResizeEndDate(curr.startDate, dayIso) : curr.previewEndDate;
+      setDaySpanResize((prev) =>
+        prev
+          ? {
+              ...prev,
+              active: true,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              previewEndDate: nextEnd,
+            }
+          : null,
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDaySpanResize(null);
+      }
+    };
+
+    const onUp = () => {
+      const current = daySpanResizeRef.current;
+      daySpanResizeRef.current = null;
+      setDaySpanResize(null);
+      justResizedRef.current = true;
+      window.setTimeout(() => {
+        justResizedRef.current = false;
+      }, 0);
+      if (!current?.active) return;
+      if (current.previewEndDate !== current.origEndDate) {
+        const isSingleDay = current.previewEndDate === current.startDate;
+        void onRescheduleTask(current.taskId, {
+          updateSchedule: true,
+          startDate: current.startDate,
+          endDate: isSingleDay ? null : current.previewEndDate,
+          startTime: isSingleDay ? current.startTime : null,
+          endTime: isSingleDay ? current.endTime : null,
+          reminderAt: current.reminderAt,
+        });
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerup", onUp, { once: true });
+    return () => {
+      if (cursorApplied) {
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevUserSelect;
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [isDaySpanResizing, onRescheduleTask, updateMonthFocusAtPoint]);
+
   const handleMonthPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     updateMonthFocusAtPoint(e.clientX, e.clientY);
   };
@@ -695,7 +965,7 @@ export function CalendarView({
         grabOffsetDays = Math.max(0, Math.min(spanLen, diffDays(span.startDate, hitCell.dataset.day)));
       }
     }
-    setMoveDrag({
+    const next = {
       task,
       origSpan: span,
       grabOffsetDays,
@@ -707,7 +977,9 @@ export function CalendarView({
       targetKind: null,
       targetDayIso: null,
       targetStartMin: null,
-    });
+    };
+    moveDragRef.current = next;
+    setMoveDrag(next);
   };
 
   const applyDrop = useCallback(
@@ -1044,7 +1316,14 @@ export function CalendarView({
             <div
               className={`cal-month${focusStyle === "smooth" ? " is-focus-smooth" : focusStyle === "mosaic" ? " is-focus-mosaic" : ""}`}
             >
-              <div className="cal-month-weekdays-clip">
+              <div
+                ref={monthWeekdaysClipRef}
+                className="cal-month-weekdays-clip"
+                onScroll={(e) => {
+                  e.currentTarget.scrollLeft = 0;
+                  e.currentTarget.scrollTop = 0;
+                }}
+              >
                 <div ref={monthWeekdaysRef} className="cal-month-weekdays">
                   {weekdayShort.map((label, idx) => (
                     <div key={idx} className="cal-weekday-cell">
@@ -1056,7 +1335,12 @@ export function CalendarView({
               <div
                 ref={monthViewportRef}
                 className="cal-month-viewport"
+                onScroll={(e) => {
+                  e.currentTarget.scrollLeft = 0;
+                  e.currentTarget.scrollTop = 0;
+                }}
                 onPointerMove={handleMonthPointerMove}
+                onPointerLeave={clearHoveredCell}
               >
                 <div
                   ref={monthWeeksRef}
@@ -1073,7 +1357,11 @@ export function CalendarView({
                   const visibleBars = bars.filter((b) => b.lane < 3);
 
                   return (
-                    <div key={weekDays[0]} className="cal-month-week-row">
+                    <div
+                      key={weekDays[0]}
+                      className="cal-month-week-row"
+                      data-has-hover={hoveredCell && weekDays.includes(hoveredCell.dayIso) ? "true" : undefined}
+                    >
                       <div className="cal-month-cells">
                         {weekDays.map((dayIso, colIndex) => {
                           const dayObj = parseIsoDate(dayIso);
@@ -1086,13 +1374,26 @@ export function CalendarView({
                             movePreview && dayIso >= movePreview.startDate && dayIso <= movePreview.endDate,
                           );
                           const isSpanPreview = Boolean(
-                            daySpanResize &&
+                            daySpanResize?.active &&
                               dayIso >= daySpanResize.startDate &&
                               dayIso <= daySpanResize.previewEndDate,
+                          );
+                          const dayMultiSpans = effectiveSpans.filter(
+                            (s) => s.isMultiDay && s.startDate <= dayIso && dayIso <= s.endDate,
                           );
                           const daySingles = effectiveSpans.filter(
                             (s) => !s.isMultiDay && s.startDate === dayIso,
                           );
+                          const isHoverLifted = hoveredCell?.dayIso === dayIso;
+                          const isExpandUp = isHoverLifted && hoveredCell.expandUp;
+                          const cardStyle = isHoverLifted
+                            ? ({
+                                "--card-width": `${hoveredCell.widthPx.toFixed(1)}px`,
+                                "--card-left": `${hoveredCell.offsetLeftPx.toFixed(1)}px`,
+                                "--card-top": `${hoveredCell.offsetTopPx.toFixed(1)}px`,
+                                "--card-bottom": `${hoveredCell.offsetBottomPx.toFixed(1)}px`,
+                              } as CSSProperties)
+                            : undefined;
 
                           return (
                             <div
@@ -1100,8 +1401,47 @@ export function CalendarView({
                               data-day={dayIso}
                               data-col={colIndex}
                               data-row={rowIndex}
-                              className={`cal-day-cell${isToday ? " is-today" : ""}${isOtherMonth ? " is-outside" : ""}${isDropTarget ? " is-drop-target" : ""}${isSpanPreview ? " is-span-preview" : ""}`}
+                              onPointerEnter={(e) =>
+                                updateHoveredCellFromPointer(
+                                  dayIso,
+                                  colIndex,
+                                  rowIndex,
+                                  e.currentTarget,
+                                  e.clientX,
+                                  e.clientY,
+                                )
+                              }
+                              onPointerMove={(e) =>
+                                updateHoveredCellFromPointer(
+                                  dayIso,
+                                  colIndex,
+                                  rowIndex,
+                                  e.currentTarget,
+                                  e.clientX,
+                                  e.clientY,
+                                )
+                              }
+                              className={`cal-day-cell${isToday ? " is-today" : ""}${isOtherMonth ? " is-outside" : ""}${isDropTarget ? " is-drop-target" : ""}${isSpanPreview ? " is-span-preview" : ""}${isHoverLifted ? " is-hover-lifted" : ""}${isExpandUp ? " is-expand-up" : ""}`}
                             >
+                              <div
+                                className="cal-day-card"
+                                ref={isHoverLifted ? hoveredCardElRef : undefined}
+                                style={cardStyle}
+                                data-backdrop={isHoverLifted ? effectiveBackdrop : undefined}
+                              >
+                              {isHoverLifted && effectiveBackdrop !== "classic" && (
+                                <div
+                                  className={`cal-card-ambient is-backdrop-${effectiveBackdrop}`}
+                                  aria-hidden="true"
+                                >
+                                  <HoverCardAmbientCanvas
+                                    mode={effectiveBackdrop}
+                                    themeMode={activeThemeMode}
+                                    imageUrl={galleryBackdropUrl}
+                                  />
+                                  <div className="cal-card-ambient-scrim" />
+                                </div>
+                              )}
                               <div className="cal-day-top">
                                 <span className={`cal-day-num${isToday ? " is-today-pill" : ""}`}>
                                   {dayObj ? dayObj.getDate() : dayIso.slice(-2)}
@@ -1127,12 +1467,70 @@ export function CalendarView({
                               </div>
                               <div
                                 className="cal-day-events"
-                                style={{ paddingTop: `${Math.min(3, maxLane) * 23}px` }}
+                                style={{ paddingTop: isHoverLifted ? "0px" : `${Math.min(3, maxLane) * 23}px` }}
                               >
+                                {isHoverLifted &&
+                                  dayMultiSpans.map((span) => {
+                                    const task = span.task;
+                                    const editable = isEditableLocalTask(task);
+                                    const isResizingSpan = Boolean(
+                                      daySpanResize?.active && daySpanResize.taskId === task.id,
+                                    );
+                                    const isMovingPreview = Boolean(
+                                      movePreview && movePreview.task.id === task.id,
+                                    );
+                                    const isUnschedulingSource = Boolean(
+                                      isUnschedulingTarget && moveDrag?.task.id === task.id,
+                                    );
+                                    return (
+                                      <div
+                                        key={`multi-${task.id}`}
+                                        onPointerDown={(e) => beginTaskMoveDrag(e, task, span)}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (justResizedRef.current) return;
+                                          onSelectTask(task);
+                                        }}
+                                        className={`cal-pill is-multiday-inline${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                      >
+                                        <button
+                                          type="button"
+                                          className="cal-mini-check"
+                                          data-checked={task.completed}
+                                          aria-checked={task.completed}
+                                          role="checkbox"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            void onToggleTask(task.id);
+                                          }}
+                                        />
+                                        <span className="cal-pill-span-chip">
+                                          {`${span.startDate.slice(5)}→${span.endDate.slice(5)}`}
+                                        </span>
+                                        <span className="cal-pill-title">{task.title}</span>
+                                        {(task.syncStatus === "synced" || task.syncStatus === "pending") && (
+                                          <span
+                                            className={`cal-sync-dot is-${task.syncStatus}`}
+                                            aria-hidden="true"
+                                            title={
+                                              task.syncStatus === "synced"
+                                                ? l.t("已同步到 Notion")
+                                                : l.t("等待同步到 Notion")
+                                            }
+                                          >
+                                            {task.syncStatus === "synced" ? "✓" : "↻"}
+                                          </span>
+                                        )}
+                                        {editable && renderSpanResizeHandle(span)}
+                                      </div>
+                                    );
+                                  })}
                                 {daySingles.map((span) => {
                                   const task = span.task;
                                   const editable = isEditableLocalTask(task);
-                                  const isResizingSpan = daySpanResize?.taskId === task.id;
+                                  const isResizingSpan = Boolean(
+                                    daySpanResize?.active && daySpanResize.taskId === task.id,
+                                  );
                                   const isMovingPreview = Boolean(
                                     movePreview && movePreview.task.id === task.id,
                                   );
@@ -1183,6 +1581,7 @@ export function CalendarView({
                                   );
                                 })}
                               </div>
+                              </div>
                             </div>
                           );
                         })}
@@ -1193,7 +1592,9 @@ export function CalendarView({
                           {visibleBars.map((bar) => {
                             const task = bar.task;
                             const editable = isEditableLocalTask(task);
-                            const isResizingSpan = daySpanResize?.taskId === task.id;
+                            const isResizingSpan = Boolean(
+                              daySpanResize?.active && daySpanResize.taskId === task.id,
+                            );
                             const isMovingPreview = Boolean(
                               movePreview && movePreview.task.id === task.id,
                             );
@@ -1304,7 +1705,7 @@ export function CalendarView({
                       dayIso <= movePreview.endDate,
                   );
                   const isSpanPreview = Boolean(
-                    daySpanResize &&
+                    daySpanResize?.active &&
                       dayIso >= daySpanResize.startDate &&
                       dayIso <= daySpanResize.previewEndDate,
                   );
@@ -1316,7 +1717,9 @@ export function CalendarView({
                     >
                       {allDayItems.map((span) => {
                         const editable = isEditableLocalTask(span.task);
-                        const isResizingSpan = daySpanResize?.taskId === span.task.id;
+                        const isResizingSpan = Boolean(
+                          daySpanResize?.active && daySpanResize.taskId === span.task.id,
+                        );
                         const isMovingPreview = Boolean(
                           movePreview && movePreview.task.id === span.task.id,
                         );
@@ -1545,6 +1948,21 @@ export function CalendarView({
                   : movePreview.startDate.slice(5)}
             </span>
           ) : null}
+        </div>
+      )}
+
+      {daySpanResize?.active && (
+        <div
+          className="cal-drag-ghost is-resize-ghost"
+          style={{ left: `${daySpanResize.clientX}px`, top: `${daySpanResize.clientY}px` }}
+          aria-hidden="true"
+        >
+          <span className="cal-drag-ghost-title">{daySpanResize.taskTitle}</span>
+          <span className="cal-drag-ghost-meta">
+            {daySpanResize.previewEndDate > daySpanResize.startDate
+              ? `${daySpanResize.startDate.slice(5)} → ${daySpanResize.previewEndDate.slice(5)} · ${diffDays(daySpanResize.startDate, daySpanResize.previewEndDate) + 1}d`
+              : `${daySpanResize.startDate.slice(5)} · 1d`}
+          </span>
         </div>
       )}
     </div>

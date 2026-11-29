@@ -70,6 +70,8 @@ export function HomeView({
   const l = useLocale();
   const pushToast = useToastStore((s) => s.pushToast);
   const galleryConfig = useModeStore((s) => s.galleryConfig);
+  const setActiveGalleryBackdropUrl = useModeStore((s) => s.setActiveGalleryBackdropUrl);
+  const setActiveGalleryBackdropBlob = useModeStore((s) => s.setActiveGalleryBackdropBlob);
   const isRemoteSource = galleryConfig.source !== "local";
   const [now, setNow] = useState(() => new Date());
   const [captureTitle, setCaptureTitle] = useState("");
@@ -287,6 +289,21 @@ export function HomeView({
 
   const safeSlideIndex = displaySlides.length > 0 ? Math.min(activeSlideIndex, displaySlides.length - 1) : 0;
   const activeSlide = displaySlides[safeSlideIndex] ?? null;
+
+  useEffect(() => {
+    if (isRemoteSource) {
+      setActiveGalleryBackdropUrl(remoteSlides[safeSlideIndex]?.imageUrl ?? null);
+      return;
+    }
+    setActiveGalleryBackdropBlob(slides[safeSlideIndex]?.blob ?? null);
+  }, [
+    isRemoteSource,
+    slides,
+    remoteSlides,
+    safeSlideIndex,
+    setActiveGalleryBackdropUrl,
+    setActiveGalleryBackdropBlob,
+  ]);
   const activeAmbient = AMBIENT_COVERS[ambientIndex % AMBIENT_COVERS.length];
   const providerBadge =
     galleryConfig.source === "wallhaven"

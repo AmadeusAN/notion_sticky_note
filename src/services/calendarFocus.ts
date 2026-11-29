@@ -150,3 +150,79 @@ export function computeSmoothLensState(
     maskRadiusYPct,
   };
 }
+
+export interface CardGravityTilt {
+  rotateXDeg: number;
+  rotateYDeg: number;
+  sheenXPct: number;
+  sheenYPct: number;
+}
+
+/**
+ * Compute corner-gravity 3D tilt angles and specular highlight coordinates
+ * from normalized pointer coordinates `relX, relY` in `[0, 1]`.
+ */
+export function computeCardGravityTilt(
+  relX: number,
+  relY: number,
+  maxDeg = 6,
+): CardGravityTilt {
+  const x = clamp(relX, 0, 1);
+  const y = clamp(relY, 0, 1);
+  const nx = x * 2 - 1;
+  const ny = y * 2 - 1;
+  return {
+    rotateXDeg: -ny * maxDeg || 0,
+    rotateYDeg: nx * maxDeg || 0,
+    sheenXPct: x * 100,
+    sheenYPct: y * 100,
+  };
+}
+
+export interface HoverCardRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+}
+
+export interface HoverCardLayout {
+  widthPx: number;
+  offsetLeftPx: number;
+  expandUp: boolean;
+  offsetTopPx: number;
+  offsetBottomPx: number;
+}
+
+/**
+ * Compute viewport-clamped horizontal expansion width and edge-safe offsets
+ * so hovered day cards float inward from all four viewport borders without clipping.
+ */
+export function computeHoverCardLayout(
+  cellRect: HoverCardRect,
+  vpRect: HoverCardRect,
+  widthScale: number,
+  edgeMargin = 10,
+): HoverCardLayout {
+  const safeScale = clamp(Number.isFinite(widthScale) ? widthScale : 1.55, 1, 1.85);
+  const maxWidth = Math.max(cellRect.width, vpRect.width - edgeMargin * 2);
+  const widthPx = Math.min(maxWidth, Math.max(cellRect.width, cellRect.width * safeScale));
+  const idealLeft = cellRect.left - (widthPx - cellRect.width) / 2;
+  const minLeft = vpRect.left + edgeMargin;
+  const maxLeft = Math.max(minLeft, vpRect.right - edgeMargin - widthPx);
+  const clampedLeft = clamp(idealLeft, minLeft, maxLeft);
+  const offsetLeftPx = clampedLeft - cellRect.left;
+  const expandUp = cellRect.bottom + 150 > vpRect.bottom;
+  const offsetTopPx = expandUp ? 0 : Math.max(0, vpRect.top + edgeMargin + 4 - cellRect.top);
+  const offsetBottomPx = expandUp
+    ? Math.max(0, cellRect.bottom - (vpRect.bottom - edgeMargin - 4))
+    : 0;
+  return {
+    widthPx,
+    offsetLeftPx,
+    expandUp,
+    offsetTopPx,
+    offsetBottomPx,
+  };
+}

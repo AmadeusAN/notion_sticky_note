@@ -22,7 +22,7 @@ import {
   presetIconDataUrl,
   resolveAppIconDataUrl,
 } from "../services/appIcons";
-import type { CalendarFocusStyle, GallerySource } from "../types";
+import type { CalendarFocusStyle, CalendarHoverBackdrop, GallerySource } from "../types";
 import { LanguageSettings } from "./LanguageSettings";
 import { AutostartSettings } from "./AutostartSettings";
 
@@ -154,6 +154,10 @@ export function SettingsPanel({ onClose }: Props) {
   const setCalendarFocusStyle = useModeStore((s) => s.setCalendarFocusStyle);
   const calendarFocusSize = useModeStore((s) => s.calendarFocusSize);
   const setCalendarFocusSize = useModeStore((s) => s.setCalendarFocusSize);
+  const calendarHoverScale = useModeStore((s) => s.calendarHoverScale);
+  const setCalendarHoverScale = useModeStore((s) => s.setCalendarHoverScale);
+  const calendarHoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
+  const setCalendarHoverBackdrop = useModeStore((s) => s.setCalendarHoverBackdrop);
   const appIconId = useModeStore((s) => s.appIconId);
   const customIconDataUrl = useModeStore((s) => s.customIconDataUrl);
   const appIconBusy = useModeStore((s) => s.appIconBusy);
@@ -599,6 +603,77 @@ export function SettingsPanel({ onClose }: Props) {
                     <p className="hint" style={{ marginTop: 6 }}>
                       {l.t("调整聚焦高亮窗口与清晰视野范围，在丝滑透镜与动态拼花下均生效。")}
                     </p>
+                </div>
+
+                <div className="field">
+                  <div className="settings-focus-size-head">
+                    <label htmlFor="calendar-hover-scale">
+                      {l.t("悬停卡片展开倍率")}{" "}
+                      <span style={{ opacity: 0.65 }}>
+                        {new Intl.NumberFormat(l.locale, { style: "percent" }).format(calendarHoverScale)}
+                      </span>
+                    </label>
+                    <div className="settings-size-presets" role="group" aria-label={l.t("悬停卡片展开倍率")}>
+                      {(
+                        [
+                          [1.25, "标准"],
+                          [1.55, "宽展"],
+                          [1.8, "超宽"],
+                        ] as const
+                      ).map(([presetValue, presetKey]) => (
+                        <button
+                          key={presetKey}
+                          type="button"
+                          className={`settings-preset-btn${Math.abs(calendarHoverScale - presetValue) < 0.04 ? " active" : ""}`}
+                          onClick={() => setCalendarHoverScale(presetValue)}
+                        >
+                          {l.t(presetKey)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <input
+                    id="calendar-hover-scale"
+                    type="range"
+                    min={100}
+                    max={185}
+                    step={5}
+                    value={Math.round(calendarHoverScale * 100)}
+                    onChange={(e) => setCalendarHoverScale(Number(e.target.value) / 100)}
+                  />
+                  <p className="hint" style={{ marginTop: 6 }}>
+                    {l.t("调整月视图悬停日期格时的横向展开宽度，便于直接看全当天任务标题。")}
+                  </p>
+                </div>
+
+                <div className="field">
+                  <label>{l.t("悬停卡片背景风格")}</label>
+                  <div className="cal-segmented" role="group" aria-label={l.t("悬停卡片背景风格")} style={{ alignSelf: "flex-start" }}>
+                    {(
+                      [
+                        ["gallery", "画廊弥散"],
+                        ["sky", "晴空云雾"],
+                        ["peach", "暖桃流雾"],
+                        ["classic", "经典高光"],
+                      ] as const satisfies readonly [
+                        CalendarHoverBackdrop,
+                        "画廊弥散" | "晴空云雾" | "暖桃流雾" | "经典高光",
+                      ][]
+                    ).map(([value, labelKey]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={calendarHoverBackdrop === value ? "active" : ""}
+                        aria-pressed={calendarHoverBackdrop === value}
+                        onClick={() => setCalendarHoverBackdrop(value)}
+                      >
+                        {l.t(labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="hint" style={{ marginTop: 6 }}>
+                    {l.t("画廊弥散会自动汲取当前画廊图片色彩（无图时回退晴空云雾），并针对明暗主题分别调色。")}
+                  </p>
                 </div>
               </div>
 

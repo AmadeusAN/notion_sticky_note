@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeCardGravityTilt,
   computeCellFocusScore,
   computeFocusTrackWeights,
+  computeHoverCardLayout,
   computeRoiFramePct,
   computeSmoothLensState,
   computeTrackOffsetsPct,
@@ -77,5 +79,95 @@ describe("calendarFocus", () => {
     expect(expanded.frameHeightPct).toBeGreaterThan(center.frameHeightPct);
     expect(expanded.frameLeftPct).toBeGreaterThanOrEqual(1.5);
     expect(expanded.frameTopPct + expanded.frameHeightPct).toBeLessThanOrEqual(98.5);
+  });
+
+  it("computes corner gravity 3D tilt and specular coordinates with clamping", () => {
+    const center = computeCardGravityTilt(0.5, 0.5, 6);
+    expect(center.rotateXDeg).toBe(0);
+    expect(center.rotateYDeg).toBe(0);
+    expect(center.sheenXPct).toBe(50);
+    expect(center.sheenYPct).toBe(50);
+
+    const topLeft = computeCardGravityTilt(0, 0, 6);
+    expect(topLeft.rotateXDeg).toBe(6);
+    expect(topLeft.rotateYDeg).toBe(-6);
+    expect(topLeft.sheenXPct).toBe(0);
+    expect(topLeft.sheenYPct).toBe(0);
+
+    const topRight = computeCardGravityTilt(1, 0, 6);
+    expect(topRight.rotateXDeg).toBe(6);
+    expect(topRight.rotateYDeg).toBe(6);
+
+    const bottomLeft = computeCardGravityTilt(0, 1, 6);
+    expect(bottomLeft.rotateXDeg).toBe(-6);
+    expect(bottomLeft.rotateYDeg).toBe(-6);
+
+    const bottomRight = computeCardGravityTilt(1, 1, 6);
+    expect(bottomRight.rotateXDeg).toBe(-6);
+    expect(bottomRight.rotateYDeg).toBe(6);
+    expect(bottomRight.sheenXPct).toBe(100);
+    expect(bottomRight.sheenYPct).toBe(100);
+
+    const clamped = computeCardGravityTilt(-0.8, 1.9, 6);
+    expect(clamped).toEqual(bottomLeft);
+  });
+
+  it("computes viewport-clamped hover card layout across center and edge cases", () => {
+    const vp = { left: 200, right: 980, top: 140, bottom: 700, width: 780 };
+
+    const center = computeHoverCardLayout(
+      { left: 500, right: 610, top: 360, bottom: 450, width: 110 },
+      vp,
+      1.55,
+      10,
+    );
+    expect(center.widthPx).toBeCloseTo(170.5, 4);
+    expect(center.offsetLeftPx).toBeCloseTo(-30.25, 4);
+    expect(center.expandUp).toBe(false);
+    expect(center.offsetTopPx).toBe(0);
+    expect(center.offsetBottomPx).toBe(0);
+
+    const leftEdge = computeHoverCardLayout(
+      { left: 200, right: 310, top: 360, bottom: 450, width: 110 },
+      vp,
+      1.55,
+      10,
+    );
+    expect(leftEdge.offsetLeftPx).toBeCloseTo(10, 4);
+
+    // Simulates Smooth Lens right-edge cell overflowing viewport right border
+    const rightOverhang = computeHoverCardLayout(
+      { left: 903, right: 1061, top: 500, bottom: 600, width: 158 },
+      vp,
+      1.55,
+      10,
+    );
+    expect(rightOverhang.widthPx).toBeCloseTo(244.9, 4);
+    expect(903 + rightOverhang.offsetLeftPx + rightOverhang.widthPx).toBeCloseTo(970, 4);
+    expect(rightOverhang.offsetLeftPx).toBeLessThan(-100);
+    expect(rightOverhang.expandUp).toBe(true);
+    expect(rightOverhang.offsetTopPx).toBe(0);
+    expect(rightOverhang.offsetBottomPx).toBe(0);
+
+    const topOverhang = computeHoverCardLayout(
+      { left: 500, right: 610, top: 120, bottom: 220, width: 110 },
+      vp,
+      1.55,
+      10,
+    );
+    expect(topOverhang.expandUp).toBe(false);
+    expect(topOverhang.offsetTopPx).toBe(34);
+    expect(120 + topOverhang.offsetTopPx).toBe(vp.top + 10 + 4);
+    expect(topOverhang.offsetBottomPx).toBe(0);
+
+    const bottomOverhang = computeHoverCardLayout(
+      { left: 500, right: 610, top: 615, bottom: 715, width: 110 },
+      vp,
+      1.55,
+      10,
+    );
+    expect(bottomOverhang.expandUp).toBe(true);
+    expect(bottomOverhang.offsetTopPx).toBe(0);
+    expect(bottomOverhang.offsetBottomPx).toBe(29);
   });
 });

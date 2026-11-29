@@ -3,6 +3,7 @@ import type {
   AppIconId,
   AppIconPresetId,
   CalendarFocusStyle,
+  CalendarHoverBackdrop,
   GalleryFeedConfig,
   WindowMode,
 } from "../types";
@@ -32,6 +33,8 @@ import {
 
 const FOCUS_STYLE_KEY = "sticky_calendar_focus_style";
 const FOCUS_SIZE_KEY = "sticky_calendar_focus_size";
+const HOVER_SCALE_KEY = "sticky_calendar_hover_scale";
+const HOVER_BACKDROP_KEY = "sticky_calendar_hover_backdrop";
 const GALLERY_CONFIG_KEY = "sticky_gallery_config";
 
 const DEFAULT_WALLHAVEN_TAGS = ["minimalism", "anime", "cyberpunk", "landscape"];
@@ -49,6 +52,11 @@ const DEFAULT_GALLERY_CONFIG: GalleryFeedConfig = {
 function clampFocusSize(value: number): number {
   if (!Number.isFinite(value)) return 1;
   return Math.round(Math.max(0.65, Math.min(1.45, value)) * 100) / 100;
+}
+
+function clampHoverScale(value: number): number {
+  if (!Number.isFinite(value)) return 1.55;
+  return Math.round(Math.max(1, Math.min(1.85, value)) * 100) / 100;
 }
 
 function readSavedFocusStyle(): CalendarFocusStyle {
@@ -72,6 +80,29 @@ function readSavedFocusSize(): number {
     // Ignore storage unavailability.
   }
   return 1;
+}
+
+function readSavedHoverScale(): number {
+  try {
+    const raw = window.localStorage.getItem(HOVER_SCALE_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return clampHoverScale(parsed);
+    }
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return 1.55;
+}
+
+function readSavedHoverBackdrop(): CalendarHoverBackdrop {
+  try {
+    const raw = window.localStorage.getItem(HOVER_BACKDROP_KEY);
+    if (raw === "gallery" || raw === "sky" || raw === "peach" || raw === "classic") return raw;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return "gallery";
 }
 
 function readSavedGalleryConfig(): GalleryFeedConfig {
@@ -123,6 +154,22 @@ function writeSavedFocusSize(size: number): void {
   }
 }
 
+function writeSavedHoverScale(scale: number): void {
+  try {
+    window.localStorage.setItem(HOVER_SCALE_KEY, String(scale));
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
+function writeSavedHoverBackdrop(backdrop: CalendarHoverBackdrop): void {
+  try {
+    window.localStorage.setItem(HOVER_BACKDROP_KEY, backdrop);
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
 function writeSavedGalleryConfig(config: GalleryFeedConfig): void {
   try {
     window.localStorage.setItem(GALLERY_CONFIG_KEY, JSON.stringify(config));
@@ -142,6 +189,9 @@ interface ModeState {
   error: string | null;
   calendarFocusStyle: CalendarFocusStyle;
   calendarFocusSize: number;
+  calendarHoverScale: number;
+  calendarHoverBackdrop: CalendarHoverBackdrop;
+  activeGalleryBackdropUrl: string | null;
   galleryConfig: GalleryFeedConfig;
   lastActiveFocusStyle: "smooth" | "mosaic";
   connectWindowMode: () => () => void;
@@ -155,6 +205,10 @@ interface ModeState {
   minimize: () => Promise<void>;
   setCalendarFocusStyle: (style: CalendarFocusStyle) => void;
   setCalendarFocusSize: (size: number) => void;
+  setCalendarHoverScale: (scale: number) => void;
+  setCalendarHoverBackdrop: (backdrop: CalendarHoverBackdrop) => void;
+  setActiveGalleryBackdropUrl: (url: string | null) => void;
+  setActiveGalleryBackdropBlob: (blob: Blob | null) => void;
   updateGalleryConfig: (patch: Partial<GalleryFeedConfig>) => void;
   toggleCalendarFocus: () => void;
   clearError: () => void;
@@ -163,10 +217,20 @@ interface ModeState {
 export function createModeStore() {
   const initialFocusStyle = readSavedFocusStyle();
   const initialFocusSize = readSavedFocusSize();
+  const initialHoverScale = readSavedHoverScale();
+  const initialHoverBackdrop = readSavedHoverBackdrop();
   const initialGalleryConfig = readSavedGalleryConfig();
   const initialActiveFocusStyle: "smooth" | "mosaic" =
     initialFocusStyle === "mosaic" ? "mosaic" : "smooth";
   let pinRevision = 0;
+  let ownedGalleryBlobUrl: string | null = null;
+
+  const revokeOwnedGalleryBlobUrl = () => {
+    if (ownedGalleryBlobUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(ownedGalleryBlobUrl);
+    }
+    ownedGalleryBlobUrl = null;
+  };
 
   const applyResolvedFavicon = (iconId: AppIconId, customDataUrl: string | null) => {
     syncDocumentFavicon(resolveAppIconDataUrl(iconId, customDataUrl));
@@ -183,6 +247,9 @@ export function createModeStore() {
     error: null,
     calendarFocusStyle: initialFocusStyle,
     calendarFocusSize: initialFocusSize,
+    calendarHoverScale: initialHoverScale,
+    calendarHoverBackdrop: initialHoverBackdrop,
+    activeGalleryBackdropUrl: null,
     galleryConfig: initialGalleryConfig,
     lastActiveFocusStyle: initialActiveFocusStyle,
 
@@ -398,6 +465,35 @@ export function createModeStore() {
       const clamped = clampFocusSize(size);
       writeSavedFocusSize(clamped);
       set({ calendarFocusSize: clamped });
+    },
+
+    setCalendarHoverScale: (scale) => {
+      const clamped = clampHoverScale(scale);
+      writeSavedHoverScale(clamped);
+      set({ calendarHoverScale: clamped });
+    },
+
+    setCalendarHoverBackdrop: (backdrop) => {
+      writeSavedHoverBackdrop(backdrop);
+      set({ calendarHoverBackdrop: backdrop });
+    },
+
+    setActiveGalleryBackdropUrl: (url) => {
+      if (url !== ownedGalleryBlobUrl) {
+        revokeOwnedGalleryBlobUrl();
+      }
+      set({ activeGalleryBackdropUrl: url });
+    },
+
+    setActiveGalleryBackdropBlob: (blob) => {
+      revokeOwnedGalleryBlobUrl();
+      if (!blob || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+        set({ activeGalleryBackdropUrl: null });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      ownedGalleryBlobUrl = url;
+      set({ activeGalleryBackdropUrl: url });
     },
 
     updateGalleryConfig: (patch) => {
