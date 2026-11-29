@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { useLocale } from "../stores/languageStore";
-import { useModeStore } from "../stores/modeStore";
+import { galleryConfigCacheKey, useModeStore } from "../stores/modeStore";
 import { useToastStore } from "../stores/toastStore";
 import { apiFetchGalleryFeed, apiOpenExternalUrl } from "../services/tauriApi";
 import { ARCHIVE_GROUP_ID, NOTION_GROUP_ID, type Group, type RemoteGalleryItem, type Task } from "../types";
@@ -70,9 +70,15 @@ export function HomeView({
   const l = useLocale();
   const pushToast = useToastStore((s) => s.pushToast);
   const galleryConfig = useModeStore((s) => s.galleryConfig);
+  const remoteGalleryCache = useModeStore((s) => s.remoteGalleryCache);
+  const setRemoteGalleryCache = useModeStore((s) => s.setRemoteGalleryCache);
+  const setRemoteGalleryActiveIndex = useModeStore((s) => s.setRemoteGalleryActiveIndex);
   const setActiveGalleryBackdropUrl = useModeStore((s) => s.setActiveGalleryBackdropUrl);
   const setActiveGalleryBackdropBlob = useModeStore((s) => s.setActiveGalleryBackdropBlob);
   const isRemoteSource = galleryConfig.source !== "local";
+  const cacheKey = useMemo(() => galleryConfigCacheKey(galleryConfig), [galleryConfig]);
+  const cachedRemoteForKey =
+    isRemoteSource && remoteGalleryCache?.key === cacheKey ? remoteGalleryCache : null;
   const [now, setNow] = useState(() => new Date());
   const [captureTitle, setCaptureTitle] = useState("");
   const [capturing, setCapturing] = useState(false);
@@ -82,10 +88,14 @@ export function HomeView({
   const miniGraphSvgRef = useRef<SVGSVGElement>(null);
 
   const [slides, setSlides] = useState<ResolvedSlide[]>([]);
-  const [remoteSlides, setRemoteSlides] = useState<RemoteGalleryItem[]>([]);
+  const [remoteSlides, setRemoteSlides] = useState<RemoteGalleryItem[]>(
+    () => cachedRemoteForKey?.items ?? [],
+  );
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
-  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(
+    () => cachedRemoteForKey?.activeIndex ?? 0,
+  );
   const [autoPlay, setAutoPlay] = useState(true);
   const [galleryHovered, setGalleryHovered] = useState(false);
   const [ambientIndex, setAmbientIndex] = useState(0);
@@ -128,6 +138,7 @@ export function HomeView({
         const items = await apiFetchGalleryFeed(galleryConfig);
         setRemoteSlides(items);
         setActiveSlideIndex(0);
+        setRemoteGalleryCache(cacheKey, items, 0);
         if (notify) {
           pushToast(l.t("已拉取 {count} 张画廊图片", { count: items.length }));
         }
@@ -140,16 +151,7 @@ export function HomeView({
         setRemoteLoading(false);
       }
     },
-    [
-      galleryConfig.source,
-      galleryConfig.wallhavenQuery,
-      galleryConfig.pinterestBoardUrl,
-      galleryConfig.unsplashQuery,
-      galleryConfig.unsplashAccessKey,
-      galleryConfig.proxyUrl,
-      l,
-      pushToast,
-    ],
+    [galleryConfig, cacheKey, setRemoteGalleryCache, l, pushToast],
   );
 
   useEffect(() => {
@@ -159,11 +161,21 @@ export function HomeView({
       setRemoteLoading(false);
       return;
     }
+    const existingCache = useModeStore.getState().remoteGalleryCache;
+    if (existingCache && existingCache.key === cacheKey && existingCache.items.length > 0) {
+      setRemoteSlides(existingCache.items);
+      setActiveSlideIndex(
+        Math.min(existingCache.activeIndex, Math.max(0, existingCache.items.length - 1)),
+      );
+      setRemoteError(null);
+      setRemoteLoading(false);
+      return;
+    }
     const timer = window.setTimeout(() => {
       void refreshRemoteFeed(false);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [refreshRemoteFeed, galleryConfig.source]);
+  }, [refreshRemoteFeed, galleryConfig.source, cacheKey]);
 
   const displaySlides = useMemo(() => {
     if (isRemoteSource) {
@@ -292,6 +304,7 @@ export function HomeView({
 
   useEffect(() => {
     if (isRemoteSource) {
+      setRemoteGalleryActiveIndex(safeSlideIndex);
       setActiveGalleryBackdropUrl(remoteSlides[safeSlideIndex]?.imageUrl ?? null);
       return;
     }
@@ -301,6 +314,7 @@ export function HomeView({
     slides,
     remoteSlides,
     safeSlideIndex,
+    setRemoteGalleryActiveIndex,
     setActiveGalleryBackdropUrl,
     setActiveGalleryBackdropBlob,
   ]);

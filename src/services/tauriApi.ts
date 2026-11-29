@@ -677,6 +677,19 @@ export async function apiFetchGalleryFeed(config: GalleryFeedConfig): Promise<Re
   });
 }
 
+export async function apiFetchGalleryImageBlob(imageUrl: string, proxyUrl?: string): Promise<Blob | null> {
+  if (!isTauri()) return null;
+  const payload = await invoke<{ mimeType?: string; mime_type?: string; bytes: number[] }>(
+    "fetch_gallery_image_cmd",
+    {
+      imageUrl,
+      proxyUrl: proxyUrl?.trim() ? proxyUrl.trim() : null,
+    },
+  );
+  const mime = payload.mimeType || payload.mime_type || "image/jpeg";
+  return new Blob([new Uint8Array(payload.bytes)], { type: mime });
+}
+
 export async function apiOpenExternalUrl(url: string): Promise<void> {
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) {

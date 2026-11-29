@@ -5,6 +5,7 @@ import type {
   CalendarFocusStyle,
   CalendarHoverBackdrop,
   GalleryFeedConfig,
+  RemoteGalleryItem,
   WindowMode,
 } from "../types";
 import {
@@ -36,6 +37,24 @@ const FOCUS_SIZE_KEY = "sticky_calendar_focus_size";
 const HOVER_SCALE_KEY = "sticky_calendar_hover_scale";
 const HOVER_BACKDROP_KEY = "sticky_calendar_hover_backdrop";
 const GALLERY_CONFIG_KEY = "sticky_gallery_config";
+const REMOTE_GALLERY_CACHE_KEY = "sticky_gallery_remote_cache";
+
+export interface RemoteGalleryCache {
+  key: string;
+  items: RemoteGalleryItem[];
+  activeIndex: number;
+}
+
+export function galleryConfigCacheKey(config: GalleryFeedConfig): string {
+  return JSON.stringify({
+    source: config.source,
+    wallhavenQuery: config.wallhavenQuery,
+    wallhavenTags: config.wallhavenTags,
+    pinterestBoardUrl: config.pinterestBoardUrl,
+    unsplashQuery: config.unsplashQuery,
+    proxyUrl: config.proxyUrl,
+  });
+}
 
 const DEFAULT_WALLHAVEN_TAGS = ["minimalism", "anime", "cyberpunk", "landscape"];
 
@@ -178,6 +197,38 @@ function writeSavedGalleryConfig(config: GalleryFeedConfig): void {
   }
 }
 
+function readSavedRemoteGalleryCache(): RemoteGalleryCache | null {
+  try {
+    const raw = window.localStorage.getItem(REMOTE_GALLERY_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<RemoteGalleryCache>;
+    if (typeof parsed.key !== "string" || !Array.isArray(parsed.items)) return null;
+    const items = parsed.items.filter(
+      (item): item is RemoteGalleryItem =>
+        Boolean(item) && typeof item.id === "string" && typeof item.imageUrl === "string",
+    );
+    const activeIndex =
+      typeof parsed.activeIndex === "number" && Number.isFinite(parsed.activeIndex) && items.length > 0
+        ? Math.max(0, Math.min(items.length - 1, Math.floor(parsed.activeIndex)))
+        : 0;
+    return { key: parsed.key, items, activeIndex };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedRemoteGalleryCache(cache: RemoteGalleryCache | null): void {
+  try {
+    if (!cache) {
+      window.localStorage.removeItem(REMOTE_GALLERY_CACHE_KEY);
+    } else {
+      window.localStorage.setItem(REMOTE_GALLERY_CACHE_KEY, JSON.stringify(cache));
+    }
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
 interface ModeState {
   mode: WindowMode;
   maximized: boolean;
@@ -193,6 +244,7 @@ interface ModeState {
   calendarHoverBackdrop: CalendarHoverBackdrop;
   activeGalleryBackdropUrl: string | null;
   galleryConfig: GalleryFeedConfig;
+  remoteGalleryCache: RemoteGalleryCache | null;
   lastActiveFocusStyle: "smooth" | "mosaic";
   connectWindowMode: () => () => void;
   setMode: (mode: WindowMode) => Promise<void>;
@@ -209,6 +261,8 @@ interface ModeState {
   setCalendarHoverBackdrop: (backdrop: CalendarHoverBackdrop) => void;
   setActiveGalleryBackdropUrl: (url: string | null) => void;
   setActiveGalleryBackdropBlob: (blob: Blob | null) => void;
+  setRemoteGalleryCache: (key: string, items: RemoteGalleryItem[], activeIndex?: number) => void;
+  setRemoteGalleryActiveIndex: (activeIndex: number) => void;
   updateGalleryConfig: (patch: Partial<GalleryFeedConfig>) => void;
   toggleCalendarFocus: () => void;
   clearError: () => void;
@@ -220,6 +274,7 @@ export function createModeStore() {
   const initialHoverScale = readSavedHoverScale();
   const initialHoverBackdrop = readSavedHoverBackdrop();
   const initialGalleryConfig = readSavedGalleryConfig();
+  const initialRemoteGalleryCache = readSavedRemoteGalleryCache();
   const initialActiveFocusStyle: "smooth" | "mosaic" =
     initialFocusStyle === "mosaic" ? "mosaic" : "smooth";
   let pinRevision = 0;
@@ -251,6 +306,7 @@ export function createModeStore() {
     calendarHoverBackdrop: initialHoverBackdrop,
     activeGalleryBackdropUrl: null,
     galleryConfig: initialGalleryConfig,
+    remoteGalleryCache: initialRemoteGalleryCache,
     lastActiveFocusStyle: initialActiveFocusStyle,
 
     connectWindowMode: () => {
@@ -494,6 +550,27 @@ export function createModeStore() {
       const url = URL.createObjectURL(blob);
       ownedGalleryBlobUrl = url;
       set({ activeGalleryBackdropUrl: url });
+    },
+
+    setRemoteGalleryCache: (key, items, activeIndex = 0) => {
+      const clampedIdx = items.length > 0 ? Math.max(0, Math.min(items.length - 1, activeIndex)) : 0;
+      const cache: RemoteGalleryCache = { key, items, activeIndex: clampedIdx };
+      writeSavedRemoteGalleryCache(cache);
+      set({ remoteGalleryCache: cache });
+    },
+
+    setRemoteGalleryActiveIndex: (activeIndex) => {
+      set((state) => {
+        if (!state.remoteGalleryCache || state.remoteGalleryCache.items.length === 0) return state;
+        const clamped = Math.max(
+          0,
+          Math.min(state.remoteGalleryCache.items.length - 1, Math.floor(activeIndex)),
+        );
+        if (state.remoteGalleryCache.activeIndex === clamped) return state;
+        const next: RemoteGalleryCache = { ...state.remoteGalleryCache, activeIndex: clamped };
+        writeSavedRemoteGalleryCache(next);
+        return { remoteGalleryCache: next };
+      });
     },
 
     updateGalleryConfig: (patch) => {

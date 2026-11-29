@@ -141,15 +141,22 @@ function App() {
         </div>}
         {showSettings ? (
           <SettingsPanel onClose={() => { void flushAppearance(); setShowSettings(false); }} />
-        ) : windowMode === "workspace" ? (
-          <WorkspaceShell onOpenSettings={() => setShowSettings(true)} />
-        ) : (
+        ) : null}
+        {windowMode === "workspace" ? (
+          <div
+            className="app-workspace-host"
+            hidden={showSettings}
+            style={showSettings ? { display: "none" } : { display: "contents" }}
+          >
+            <WorkspaceShell onOpenSettings={() => setShowSettings(true)} />
+          </div>
+        ) : !showSettings ? (
           <StickyNote
             dock={dock}
             onOpenSettings={() => setShowSettings(true)}
             onSwitchToWorkspace={() => void setWindowMode("workspace")}
           />
-        )}
+        ) : null}
         </div>
         <AppearanceFeedback
           settingsOpen={showSettings}

@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useLocale } from "../stores/languageStore";
-import { useModeStore } from "../stores/modeStore";
+import { galleryConfigCacheKey, useModeStore } from "../stores/modeStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { themes } from "../themes";
 import { HoverCardAmbientCanvas } from "./HoverCardAmbientCanvas";
@@ -119,6 +119,8 @@ export function CalendarView({
   const hoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
   const galleryBackdropUrl = useModeStore((s) => s.activeGalleryBackdropUrl);
   const galleryConfig = useModeStore((s) => s.galleryConfig);
+  const remoteGalleryCache = useModeStore((s) => s.remoteGalleryCache);
+  const setRemoteGalleryCache = useModeStore((s) => s.setRemoteGalleryCache);
   const setActiveGalleryBackdropUrl = useModeStore((s) => s.setActiveGalleryBackdropUrl);
   const setActiveGalleryBackdropBlob = useModeStore((s) => s.setActiveGalleryBackdropBlob);
   const toggleCalendarFocus = useModeStore((s) => s.toggleCalendarFocus);
@@ -190,14 +192,20 @@ export function CalendarView({
           // Silently keep sky vapor fallback when gallery storage is unavailable or empty.
         });
     } else {
+      const cacheKey = galleryConfigCacheKey(galleryConfig);
+      if (remoteGalleryCache && remoteGalleryCache.key === cacheKey && remoteGalleryCache.items.length > 0) {
+        const idx = Math.min(remoteGalleryCache.activeIndex, remoteGalleryCache.items.length - 1);
+        setActiveGalleryBackdropUrl(remoteGalleryCache.items[idx]?.imageUrl ?? null);
+        return;
+      }
       void apiFetchGalleryFeed(galleryConfig)
         .then((items) => {
-          if (alive && items[0]?.imageUrl) {
-            setActiveGalleryBackdropUrl(items[0].imageUrl);
-          }
+          if (!alive || items.length === 0) return;
+          setRemoteGalleryCache(cacheKey, items, 0);
+          setActiveGalleryBackdropUrl(items[0].imageUrl);
         })
         .catch(() => {
-          // Silently keep sky vapor fallback on network/feed unavailability.
+          // Silently keep neutral/sky fallback on network/feed unavailability.
         });
     }
     return () => {
@@ -208,6 +216,8 @@ export function CalendarView({
     hoverBackdrop,
     galleryBackdropUrl,
     galleryConfig,
+    remoteGalleryCache,
+    setRemoteGalleryCache,
     setActiveGalleryBackdropBlob,
     setActiveGalleryBackdropUrl,
   ]);
@@ -1438,6 +1448,7 @@ export function CalendarView({
                                     mode={effectiveBackdrop}
                                     themeMode={activeThemeMode}
                                     imageUrl={galleryBackdropUrl}
+                                    proxyUrl={galleryConfig.proxyUrl}
                                   />
                                   <div className="cal-card-ambient-scrim" />
                                 </div>

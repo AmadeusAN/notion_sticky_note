@@ -39,6 +39,13 @@ struct NormalizedSchedule {
     date: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotionConfigSyncEffect {
+    None,
+    WakePendingOnly,
+    FullReconfigure,
+}
+
 pub struct Database {
     conn: Mutex<Connection>,
 }
@@ -457,16 +464,51 @@ impl Database {
         Ok(settings)
     }
 
+    fn notion_read_mapping_changed(old: &NotionConfig, new: &NotionConfig) -> bool {
+        old.token.trim() != new.token.trim()
+            || normalize_notion_id(&old.database_id) != normalize_notion_id(&new.database_id)
+            || old.done_property != new.done_property
+            || old.title_property != new.title_property
+            || old.date_property != new.date_property
+            || old.status_property != new.status_property
+            || old.status_done_value != new.status_done_value
+            || old.status_todo_value != new.status_todo_value
+            || old.group_property != new.group_property
+            || old.default_tag_property != new.default_tag_property
+            || old.default_tag_value != new.default_tag_value
+    }
+
+    fn classify_notion_sync_effect(old: &NotionConfig, new: &NotionConfig) -> NotionConfigSyncEffect {
+        if Self::notion_read_mapping_changed(old, new) {
+            return NotionConfigSyncEffect::FullReconfigure;
+        }
+        if new.is_configured() && new.sync_local_to_notion && !old.sync_local_to_notion {
+            return NotionConfigSyncEffect::WakePendingOnly;
+        }
+        NotionConfigSyncEffect::None
+    }
+
     pub fn save_notion_config(
         &self,
         config: &NotionConfig,
         discard_pending: bool,
         expected_pending_version: Option<u64>,
     ) -> Result<SaveNotionConfigResult, String> {
+        Ok(self.save_notion_config_with_sync_effect(config, discard_pending, expected_pending_version)?.0)
+    }
+
+    pub fn save_notion_config_with_sync_effect(
+        &self,
+        config: &NotionConfig,
+        discard_pending: bool,
+        expected_pending_version: Option<u64>,
+    ) -> Result<(SaveNotionConfigResult, NotionConfigSyncEffect), String> {
         let raw = serde_json::to_string(config).map_err(|e| e.to_string())?;
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         let old = Self::notion_config_on(&tx)?;
+        let mut sync_effect = NotionConfigSyncEffect::None;
+        let result = (|| -> Result<SaveNotionConfigResult, String> {
         let database_changed = normalize_notion_id(&old.database_id) != normalize_notion_id(&config.database_id);
         let write_context_changed = database_changed
             || NotionWriteMapping::from_config(&old) != NotionWriteMapping::from_config(config);
@@ -493,6 +535,11 @@ impl Database {
             Self::put_setting_on(&tx, "notion", &raw)?;
             Self::bump_version(&tx, "notion_config_version")?;
         }
+        sync_effect = Self::classify_notion_sync_effect(&old, config);
+        if matches!(sync_effect, NotionConfigSyncEffect::FullReconfigure) {
+            tx.execute("DELETE FROM settings WHERE key = 'notion_last_pulled_at'", [])
+                .map_err(|e| e.to_string())?;
+        }
         if config.is_configured()
             && config.sync_local_to_notion
             && (!old.is_configured() || !old.sync_local_to_notion || database_changed)
@@ -501,6 +548,45 @@ impl Database {
         }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(SaveNotionConfigResult::Saved)
+        })()?;
+        Ok((result, sync_effect))
+    }
+
+    pub fn get_notion_last_pulled_at(&self) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        Ok(Self::setting_on(&conn, "notion_last_pulled_at")?
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()))
+    }
+
+    pub fn set_notion_last_pulled_at(
+        &self,
+        timestamp: &str,
+        expected_config_version: u64,
+    ) -> Result<bool, String> {
+        let trimmed = timestamp.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        if Self::version_on(&tx, "notion_config_version")? != expected_config_version {
+            return Ok(false);
+        }
+        Self::put_setting_on(&tx, "notion_last_pulled_at", trimmed)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub fn has_cached_notion_tasks(&self) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE notion_id IS NOT NULL LIMIT 1)",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|exists| exists != 0)
+        .map_err(|e| e.to_string())
     }
 
     pub fn mark_all_scheduled_unsynced_dirty(&self) -> Result<usize, String> {
@@ -899,6 +985,23 @@ impl Database {
         items: &[(Task, Option<String>)],
         expected_config_version: u64,
     ) -> Result<bool, String> {
+        self.merge_notion_items_with_groups(items, expected_config_version, true)
+    }
+
+    pub fn merge_notion_incremental_with_groups(
+        &self,
+        items: &[(Task, Option<String>)],
+        expected_config_version: u64,
+    ) -> Result<bool, String> {
+        self.merge_notion_items_with_groups(items, expected_config_version, false)
+    }
+
+    fn merge_notion_items_with_groups(
+        &self,
+        items: &[(Task, Option<String>)],
+        expected_config_version: u64,
+        prune_missing: bool,
+    ) -> Result<bool, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         if Self::version_on(&tx, "notion_config_version")? != expected_config_version {
@@ -1001,17 +1104,19 @@ impl Database {
                 changed = true;
             }
         }
-        for task in existing.values() {
-            if task.notion_id.is_none() {
-                continue;
-            }
-            let protected = dirty_ids.contains(&task.id)
-                || pending_tasks.contains_key(task.id.as_str())
-                || task.notion_id.as_ref().is_some_and(|page| pending_pages.contains_key(&normalize_notion_id(page)));
-            if !seen_ids.contains(task.id.as_str()) && !protected {
-                tx.execute("DELETE FROM tasks WHERE id = ?1 AND notion_id IS NOT NULL",
-                    params![task.id]).map_err(|e| e.to_string())?;
-                changed = true;
+        if prune_missing {
+            for task in existing.values() {
+                if task.notion_id.is_none() {
+                    continue;
+                }
+                let protected = dirty_ids.contains(&task.id)
+                    || pending_tasks.contains_key(task.id.as_str())
+                    || task.notion_id.as_ref().is_some_and(|page| pending_pages.contains_key(&normalize_notion_id(page)));
+                if !seen_ids.contains(task.id.as_str()) && !protected {
+                    tx.execute("DELETE FROM tasks WHERE id = ?1 AND notion_id IS NOT NULL",
+                        params![task.id]).map_err(|e| e.to_string())?;
+                    changed = true;
+                }
             }
         }
         tx.commit().map_err(|e| e.to_string())?;
@@ -3508,5 +3613,66 @@ mod tests {
         assert_eq!(renamed.name, "Study");
         assert!(has_dirty);
         assert_eq!(db.get_task(&pulled.id).unwrap().unwrap().sync_status, "pending");
+    }
+
+    #[test]
+    fn incremental_merge_updates_changed_rows_and_preserves_older_cached_rows() {
+        let db = test_db();
+        let _cfg = configure(&db);
+        let version = db.notion_context().unwrap().1;
+        let oldest = remote_task("11111111-1111-1111-1111-111111111111");
+        let modified = remote_task("22222222-2222-2222-2222-222222222222");
+        assert!(db.merge_notion_snapshot_with_groups(&[(oldest.clone(), None), (modified.clone(), None)], version).unwrap());
+        assert!(db.has_cached_notion_tasks().unwrap());
+        assert!(db.set_notion_last_pulled_at("2026-11-29T10:00:00Z", version).unwrap());
+        assert_eq!(db.get_notion_last_pulled_at().unwrap().as_deref(), Some("2026-11-29T10:00:00Z"));
+        // Stale config version must not overwrite cursor.
+        assert!(!db.set_notion_last_pulled_at("2026-11-29T11:00:00Z", version + 99).unwrap());
+
+        let mut updated = modified.clone();
+        updated.title = "Updated title".into();
+        let fresh = remote_task("33333333-3333-3333-3333-333333333333");
+        assert!(db.merge_notion_incremental_with_groups(&[(updated.clone(), None), (fresh.clone(), None)], version).unwrap());
+
+        // Older cached Notion task was not returned by incremental query, yet stays cached.
+        assert_eq!(db.get_task(&oldest.id).unwrap().unwrap().title, oldest.title);
+        assert_eq!(db.get_task(&updated.id).unwrap().unwrap().title, "Updated title");
+        assert!(db.get_task(&fresh.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn save_notion_config_classifies_sync_effect_and_resets_cursor_only_on_mapping_change() {
+        let db = test_db();
+        let mut cfg = fake_config();
+        cfg.sync_local_to_notion = false;
+        let (res, effect) = db.save_notion_config_with_sync_effect(&cfg, false, None).unwrap();
+        assert!(matches!(res, SaveNotionConfigResult::Saved));
+        assert_eq!(effect, NotionConfigSyncEffect::FullReconfigure);
+
+        let version = db.notion_context().unwrap().1;
+        assert!(db.set_notion_last_pulled_at("2026-11-29T10:00:00Z", version).unwrap());
+
+        // Identical save must be a no-op and preserve the pull cursor.
+        let (_, effect) = db.save_notion_config_with_sync_effect(&cfg, false, None).unwrap();
+        assert_eq!(effect, NotionConfigSyncEffect::None);
+        assert_eq!(db.get_notion_last_pulled_at().unwrap().as_deref(), Some("2026-11-29T10:00:00Z"));
+
+        // Turning two-way sync ON wakes pending push only and preserves the pull cursor.
+        cfg.sync_local_to_notion = true;
+        let (_, effect) = db.save_notion_config_with_sync_effect(&cfg, false, None).unwrap();
+        assert_eq!(effect, NotionConfigSyncEffect::WakePendingOnly);
+        assert_eq!(db.get_notion_last_pulled_at().unwrap().as_deref(), Some("2026-11-29T10:00:00Z"));
+
+        // Turning two-way sync OFF is a no-op for pulls and preserves the cursor.
+        cfg.sync_local_to_notion = false;
+        let (_, effect) = db.save_notion_config_with_sync_effect(&cfg, false, None).unwrap();
+        assert_eq!(effect, NotionConfigSyncEffect::None);
+        assert_eq!(db.get_notion_last_pulled_at().unwrap().as_deref(), Some("2026-11-29T10:00:00Z"));
+
+        // Changing a Notion read mapping clears the cursor and requests a full reconfigure.
+        cfg.date_property = "DueDate".into();
+        let (_, effect) = db.save_notion_config_with_sync_effect(&cfg, false, None).unwrap();
+        assert_eq!(effect, NotionConfigSyncEffect::FullReconfigure);
+        assert_eq!(db.get_notion_last_pulled_at().unwrap(), None);
     }
 }

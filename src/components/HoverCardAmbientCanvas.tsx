@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { apiFetchGalleryImageBlob } from "../services/tauriApi";
 
 export interface HoverCardAmbientCanvasProps {
   mode: "gallery" | "sky" | "peach";
   themeMode: "dark" | "light";
   imageUrl?: string | null;
+  proxyUrl?: string | null;
 }
 
 const VERTEX_SHADER = `
@@ -95,26 +97,36 @@ void main() {
   float curl = smoothstep(0.30, 0.84, f + dot(r - 0.5, vec2(0.45, 0.35)));
   float cloud = clamp(mix(wisp, curl, 0.55), 0.0, 1.0);
 
-  if (uPreset > 1.5 && uHasTex > 0.5) {
-    float angle = uTime * 0.08 + uSeed.x * 3.14159;
-    float cs = cos(angle);
-    float sn = sin(angle);
-    vec2 centered = uv - 0.5;
-    vec2 rotUv = vec2(centered.x * cs - centered.y * sn, centered.x * sn + centered.y * cs) * 0.82 + 0.5;
-    vec2 warpUv = rotUv + (r - 0.5) * 0.26 + (q - 0.5) * 0.12;
-    vec3 art = sampleBlurred(warpUv, 0.085);
-    art = boostSaturation(art, uDark > 0.5 ? 1.55 : 1.25);
+  if (uPreset > 1.5) {
+    if (uHasTex > 0.5) {
+      float angle = uTime * 0.09 + uSeed.x * 3.14159;
+      float cs = cos(angle);
+      float sn = sin(angle);
+      vec2 centered = uv - 0.5;
+      vec2 rotUv = vec2(centered.x * cs - centered.y * sn, centered.x * sn + centered.y * cs) * 0.78 + 0.5;
+      vec2 warpUv = rotUv + (r - 0.5) * 0.34 + (q - 0.5) * 0.16;
+      vec3 sharpArt = sampleBlurred(warpUv, 0.032);
+      vec3 softArt = sampleBlurred(warpUv + (q - 0.5) * 0.08, 0.068);
+      vec3 art = mix(sharpArt, softArt, 0.45);
+      art = boostSaturation(art, uDark > 0.5 ? 1.65 : 1.32);
 
-    if (uDark > 0.5) {
-      vec3 glow = art * 1.25 + vec3(0.08, 0.09, 0.14);
-      vec3 deep = art * 0.46 + vec3(0.04, 0.05, 0.09);
-      vec3 col = mix(deep, glow, cloud * 0.72 + 0.18);
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      if (uDark > 0.5) {
+        vec3 glow = art * 1.32 + vec3(0.06, 0.06, 0.09);
+        vec3 deep = art * 0.44 + vec3(0.03, 0.035, 0.06);
+        vec3 col = mix(deep, glow, cloud * 0.74 + 0.22);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      } else {
+        vec3 pastel = mix(art, vec3(0.98, 0.985, 1.0), 0.36);
+        vec3 mist = mix(pastel, vec3(1.0), 0.45);
+        vec3 col = mix(pastel, mist, cloud * 0.58);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
     } else {
-      vec3 pastel = mix(art, vec3(0.98, 0.985, 1.0), 0.46);
-      vec3 mist = mix(pastel, vec3(1.0), 0.48);
-      vec3 col = mix(pastel, mist, cloud * 0.65);
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      // Neutral atmospheric placeholder while gallery texture finishes loading; NEVER Sky Vapor.
+      vec3 fallbackCol = uDark > 0.5
+        ? mix(vec3(0.08, 0.09, 0.13), vec3(0.14, 0.16, 0.22), cloud * 0.6)
+        : mix(vec3(0.92, 0.94, 0.97), vec3(0.98, 0.985, 0.995), cloud * 0.6);
+      gl_FragColor = vec4(fallbackCol, 1.0);
     }
     return;
   }
@@ -135,7 +147,6 @@ void main() {
   float fog = clamp(cloud * 0.58 + plumes * (0.50 * f + 0.28), 0.0, 1.0);
 
   if (uPreset > 0.5 && uPreset < 1.5) {
-    // Warm Peach Mist
     if (uDark > 0.5) {
       vec3 baseDark = vec3(0.13, 0.07, 0.10);
       vec3 coralMid = vec3(0.68, 0.29, 0.25);
@@ -152,7 +163,6 @@ void main() {
       gl_FragColor = vec4(col, 1.0);
     }
   } else {
-    // Sky Vapor
     if (uDark > 0.5) {
       vec3 nightDeep = vec3(0.08, 0.10, 0.24);
       vec3 indigoMid = vec3(0.24, 0.36, 0.80);
@@ -204,12 +214,20 @@ interface SharedAmbientEngine {
   drawNow: () => void;
   startLoop: () => void;
   stopLoop: () => void;
-  loadTexture: (url: string | null | undefined, onCorsError: () => void) => void;
+  loadTexture: (
+    url: string | null | undefined,
+    proxyUrl: string | undefined,
+    onCorsError: () => void,
+  ) => void;
 }
 
 let sharedEngine: SharedAmbientEngine | null = null;
 let sharedEngineUnavailable = false;
 let pendingImgAbort: (() => void) | null = null;
+
+// Cache CORS-free blob URLs fetched via desktop IPC and CORS-blocked URLs so cell switches never flash.
+const resolvedArtCache = new Map<string, string>();
+const corsBlockedUrls = new Set<string>();
 
 function getSharedAmbientEngine(): SharedAmbientEngine | null {
   if (sharedEngine) return sharedEngine;
@@ -301,7 +319,7 @@ function getSharedAmbientEngine(): SharedAmbientEngine | null {
     0,
     gl.RGBA,
     gl.UNSIGNED_BYTE,
-    new Uint8Array([90, 120, 220, 255]),
+    new Uint8Array([36, 38, 48, 255]),
   );
 
   const uTime = gl.getUniformLocation(program, "uTime");
@@ -320,6 +338,30 @@ function getSharedAmbientEngine(): SharedAmbientEngine | null {
     Math.random() * 10,
   ];
   gl.uniform4f(uSeed, seed[0], seed[1], seed[2], seed[3]);
+
+  const uploadImgToGl = (img: HTMLImageElement, sourceKey: string, onFail: () => void) => {
+    if (!engine.texture) return;
+    try {
+      engine.gl.activeTexture(engine.gl.TEXTURE0);
+      engine.gl.bindTexture(engine.gl.TEXTURE_2D, engine.texture);
+      engine.gl.pixelStorei(engine.gl.UNPACK_FLIP_Y_WEBGL, 1);
+      engine.gl.texImage2D(
+        engine.gl.TEXTURE_2D,
+        0,
+        engine.gl.RGBA,
+        engine.gl.RGBA,
+        engine.gl.UNSIGNED_BYTE,
+        img,
+      );
+      engine.hasTex = true;
+      engine.loadedUrl = sourceKey;
+      engine.drawNow();
+    } catch {
+      engine.hasTex = false;
+      engine.loadedUrl = null;
+      onFail();
+    }
+  };
 
   const engine: SharedAmbientEngine = {
     canvas,
@@ -373,7 +415,7 @@ function getSharedAmbientEngine(): SharedAmbientEngine | null {
         engine.rafId = 0;
       }
     },
-    loadTexture: (url, onCorsError) => {
+    loadTexture: (url, proxyUrl, onCorsError) => {
       if (!url) {
         if (pendingImgAbort) {
           pendingImgAbort();
@@ -387,46 +429,68 @@ function getSharedAmbientEngine(): SharedAmbientEngine | null {
       if (url === engine.loadedUrl && engine.hasTex) {
         return;
       }
+      if (corsBlockedUrls.has(url)) {
+        engine.hasTex = false;
+        engine.loadedUrl = null;
+        onCorsError();
+        return;
+      }
       if (pendingImgAbort) {
         pendingImgAbort();
         pendingImgAbort = null;
       }
+
+      const resolvedSrc = resolvedArtCache.get(url) ?? url;
+      engine.hasTex = false;
+      engine.drawNow();
+
       let cancelled = false;
-      const img = new Image();
-      img.crossOrigin = "anonymous";
       pendingImgAbort = () => {
         cancelled = true;
       };
-      img.onload = () => {
-        if (cancelled || !engine.texture) return;
-        try {
-          engine.gl.activeTexture(engine.gl.TEXTURE0);
-          engine.gl.bindTexture(engine.gl.TEXTURE_2D, engine.texture);
-          engine.gl.pixelStorei(engine.gl.UNPACK_FLIP_Y_WEBGL, 1);
-          engine.gl.texImage2D(
-            engine.gl.TEXTURE_2D,
-            0,
-            engine.gl.RGBA,
-            engine.gl.RGBA,
-            engine.gl.UNSIGNED_BYTE,
-            img,
-          );
-          engine.hasTex = true;
-          engine.loadedUrl = url;
-          engine.drawNow();
-        } catch {
-          engine.hasTex = false;
-          engine.loadedUrl = null;
+
+      const loadImageUrl = (src: string, onErrorFallback: () => void) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          if (cancelled) return;
+          uploadImgToGl(img, url, onErrorFallback);
+        };
+        img.onerror = () => {
+          if (cancelled) return;
+          onErrorFallback();
+        };
+        img.src = src;
+      };
+
+      loadImageUrl(resolvedSrc, () => {
+        if (resolvedSrc !== url || !/^https?:/i.test(url)) {
+          corsBlockedUrls.add(url);
           onCorsError();
+          return;
         }
-      };
-      img.onerror = () => {
-        if (cancelled) return;
-        engine.hasTex = false;
-        engine.loadedUrl = null;
-        onCorsError();
-      };
-      img.src = url;
+        // In Tauri desktop, bypass CORS cleanly by fetching image bytes over the Rust backend.
+        void apiFetchGalleryImageBlob(url, proxyUrl)
+          .then((blob) => {
+            if (cancelled) return;
+            if (!blob || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+              corsBlockedUrls.add(url);
+              onCorsError();
+              return;
+            }
+            const blobUrl = URL.createObjectURL(blob);
+            resolvedArtCache.set(url, blobUrl);
+            loadImageUrl(blobUrl, () => {
+              corsBlockedUrls.add(url);
+              onCorsError();
+            });
+          })
+          .catch(() => {
+            if (cancelled) return;
+            corsBlockedUrls.add(url);
+            onCorsError();
+          });
+      });
     },
   };
 
@@ -438,12 +502,19 @@ export function HoverCardAmbientCanvas({
   mode,
   themeMode,
   imageUrl,
+  proxyUrl,
 }: HoverCardAmbientCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [webglReady, setWebglReady] = useState(true);
-  const [corsBlockedArt, setCorsBlockedArt] = useState(false);
+  const [corsBlockedArt, setCorsBlockedArt] = useState(() =>
+    Boolean(imageUrl && corsBlockedUrls.has(imageUrl)),
+  );
 
   useLayoutEffect(() => {
+    const blocked = Boolean(mode === "gallery" && imageUrl && corsBlockedUrls.has(imageUrl));
+    setCorsBlockedArt(blocked);
+    if (blocked) return;
+
     const engine = getSharedAmbientEngine();
     const host = hostRef.current;
     if (!engine || !host) {
@@ -456,11 +527,13 @@ export function HoverCardAmbientCanvas({
     engine.ownerToken = token;
     engine.mode = mode;
     engine.themeMode = themeMode;
+    if (mode === "gallery" && imageUrl && engine.loadedUrl !== imageUrl) {
+      engine.hasTex = false;
+    }
 
     if (engine.canvas.parentElement !== host) {
       host.appendChild(engine.canvas);
     }
-    // Synchronously draw before first browser paint so switching cells never flashes blank.
     engine.drawNow();
     engine.startLoop();
 
@@ -473,15 +546,13 @@ export function HoverCardAmbientCanvas({
         host.removeChild(engine.canvas);
       }
     };
-  }, [mode, themeMode]);
+  }, [mode, themeMode, imageUrl]);
 
   useEffect(() => {
-    setCorsBlockedArt(false);
     const engine = sharedEngine;
-    if (!engine) return;
-    if (mode !== "gallery") return;
-    engine.loadTexture(imageUrl, () => setCorsBlockedArt(true));
-  }, [mode, imageUrl]);
+    if (!engine || mode !== "gallery") return;
+    engine.loadTexture(imageUrl, proxyUrl ?? undefined, () => setCorsBlockedArt(true));
+  }, [mode, imageUrl, proxyUrl]);
 
   if (!webglReady || (mode === "gallery" && corsBlockedArt && imageUrl)) {
     if (mode === "gallery" && imageUrl) {

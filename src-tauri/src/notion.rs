@@ -171,6 +171,18 @@ impl NotionClient {
     where
         F: Fn(usize),
     {
+        self.query_tasks_since_with_progress(config, None, on_progress).await
+    }
+
+    pub async fn query_tasks_since_with_progress<F>(
+        &self,
+        config: &NotionConfig,
+        since_rfc3339: Option<&str>,
+        on_progress: F,
+    ) -> Result<Vec<(Task, Option<String>)>, NotionError>
+    where
+        F: Fn(usize),
+    {
         Self::require_config(config)?;
         let date_prop = if config.date_property.trim().is_empty() {
             "Date"
@@ -178,7 +190,16 @@ impl NotionClient {
             config.date_property.trim()
         };
         let url = format!("{}/databases/{}/query", self.base_url(), config.database_id.trim());
-        let filter = json!({"property": date_prop, "date": {"is_not_empty": true}});
+        let date_filter = json!({"property": date_prop, "date": {"is_not_empty": true}});
+        let filter = match since_rfc3339.map(str::trim).filter(|ts| !ts.is_empty()) {
+            Some(ts) => json!({
+                "and": [
+                    date_filter,
+                    {"timestamp": "last_edited_time", "last_edited_time": {"on_or_after": ts}}
+                ]
+            }),
+            None => date_filter,
+        };
         let mut results = Vec::new();
         let mut cursor: Option<String> = None;
         let mut cursors = HashSet::new();
@@ -1091,5 +1112,24 @@ mod http_tests {
         assert_eq!(error.category, "transport");
         assert!(matches!(error.message.as_str(), "The Notion request timed out." | "Notion 请求超时"));
         assert_eq!(fixture.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn incremental_query_sends_compound_last_edited_time_filter() {
+        let fixture = replies(vec![Reply::ok(snapshot(vec![page(PAGE, false)]))]);
+        let client = NotionClient::with_base_url(fixture.url());
+        let rows = client
+            .query_tasks_since_with_progress(&config(), Some("2026-11-29T09:00:00Z"), |_| {})
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        let query = &fixture.requests()[0].body;
+        assert_eq!(query["filter"]["and"][0]["property"], "Date");
+        assert_eq!(query["filter"]["and"][0]["date"]["is_not_empty"], true);
+        assert_eq!(query["filter"]["and"][1]["timestamp"], "last_edited_time");
+        assert_eq!(
+            query["filter"]["and"][1]["last_edited_time"]["on_or_after"],
+            "2026-11-29T09:00:00Z"
+        );
     }
 }

@@ -48,6 +48,7 @@ impl Default for SyncState {
 struct Round {
     id: u64,
     pull_requested: bool,
+    full_pull: bool,
     pulling: bool,
     waiters: Vec<oneshot::Sender<SyncState>>,
 }
@@ -64,7 +65,7 @@ impl Requests {
     fn round(&mut self) -> &mut Round {
         self.round.get_or_insert_with(|| {
             self.next_id += 1;
-            Round { id: self.next_id, pull_requested: false, pulling: false, waiters: Vec::new() }
+            Round { id: self.next_id, pull_requested: false, full_pull: false, pulling: false, waiters: Vec::new() }
         })
     }
 }
@@ -149,6 +150,7 @@ impl SyncEngine {
         {
             let mut requests = self.requests.lock().expect("sync request lock");
             let round = requests.round();
+            round.full_pull = true;
             if !round.pulling { round.pull_requested = true; }
             round.waiters.push(send);
         }
@@ -314,12 +316,13 @@ impl SyncEngine {
             error = Some(context_error.clone());
         }
         let (round, pending_count, unresolved_count) = loop {
-            let pull = {
+            let (pull, full_pull) = {
                 let mut requests = self.requests.lock().expect("sync request lock");
                 let round = requests.round.as_mut().expect("active sync round");
                 let pull = valid_config && !round.pulling && std::mem::take(&mut round.pull_requested);
+                let full_pull = std::mem::take(&mut round.full_pull);
                 round.pulling |= pull;
-                pull
+                (pull, full_pull)
             };
             if pull {
                 pulled = true;
@@ -331,6 +334,21 @@ impl SyncEngine {
                     Err(_) => { error = Some(local_error("storage", crate::language::text("Unable to verify the sync configuration version.", "无法核对同步配置版本"))); false }
                 };
                 if can_pull && !error.as_ref().is_some_and(NotionError::stops_pushes) {
+                    let incremental_cursor = if full_pull {
+                        None
+                    } else {
+                        database_work(self.db.clone(), |db| {
+                            if db.has_cached_notion_tasks()? {
+                                db.get_notion_last_pulled_at()
+                            } else {
+                                Ok(None)
+                            }
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                    };
+                    let is_incremental = incremental_cursor.is_some();
                     self.publish(|state| {
                         state.cycle_id = id;
                         state.status = "syncing".into();
@@ -339,7 +357,7 @@ impl SyncEngine {
                         state.progress_total = 0;
                         state.progress_message = None;
                     });
-                    match self.notion.query_tasks_with_progress(config, |pulled_so_far| {
+                    match self.notion.query_tasks_since_with_progress(config, incremental_cursor.as_deref(), |pulled_so_far| {
                         self.publish(|state| {
                             state.cycle_id = id;
                             state.status = "syncing".into();
@@ -351,7 +369,17 @@ impl SyncEngine {
                     }).await {
                         Ok(remote) => {
                             let version = *version;
-                            match database_work(self.db.clone(), move |db| db.merge_notion_snapshot_with_groups(&remote, version)).await {
+                            let next_cursor = (chrono::Utc::now() - chrono::Duration::seconds(60))
+                                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+                            match database_work(self.db.clone(), move |db| {
+                                let data_changed = if is_incremental {
+                                    db.merge_notion_incremental_with_groups(&remote, version)?
+                                } else {
+                                    db.merge_notion_snapshot_with_groups(&remote, version)?
+                                };
+                                let _ = db.set_notion_last_pulled_at(&next_cursor, version)?;
+                                Ok(data_changed)
+                            }).await {
                                 Ok(data_changed) => changed |= data_changed,
                                 Err(_) => { error.get_or_insert_with(|| local_error("storage", crate::language::text("The Notion snapshot could not be saved. The previous cache is preserved.", "Notion 快照未能保存，旧缓存仍保留"))); }
                             }
@@ -1060,5 +1088,53 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(fixture.requests().len(), 1);
         engine.stop(); worker.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn startup_uses_fast_incremental_query_when_cache_and_cursor_exist() {
+        let database = TestDb::new();
+        let db = database.db();
+        seed(&db);
+        let version = db.notion_context().unwrap().1;
+        assert!(db.set_notion_last_pulled_at("2026-11-29T08:00:00Z", version).unwrap());
+        let new_page = "22222222-2222-2222-2222-222222222222";
+        let call = std::sync::atomic::AtomicUsize::new(0);
+        let fixture = Fixture::new(move |_| {
+            if call.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                Reply::ok(snapshot(vec![page(new_page, false)]))
+            } else {
+                Reply::ok(snapshot(vec![page(PAGE, false), page(new_page, false)]))
+            }
+        });
+        tokio::time::pause();
+        let (engine, worker) = run(db.clone(), &fixture);
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(3)).await;
+        tokio::time::resume();
+        for _ in 0..100 {
+            if fixture.requests().len() >= 1 && engine.get_state().last_successful_at.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let requests = fixture.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].body["filter"]["and"][1]["last_edited_time"]["on_or_after"],
+            "2026-11-29T08:00:00Z"
+        );
+        // Incremental startup sync keeps existing cached Notion rows while merging newly modified ones.
+        assert!(db.get_task(PAGE).unwrap().is_some());
+        assert!(db.get_task(new_page).unwrap().is_some());
+
+        // Manual force_sync still executes a full snapshot query without the incremental filter.
+        let manual = engine.force_sync().await;
+        assert_eq!(manual.status, "ok");
+        let requests = fixture.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].body["filter"].get("and").is_none());
+        assert_eq!(requests[1].body["filter"]["property"], "Date");
+        engine.stop();
+        worker.await.unwrap();
     }
 }

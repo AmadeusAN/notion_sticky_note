@@ -196,9 +196,15 @@ async fn save_notion_config(
     expected_pending_version: Option<u64>,
     state: State<'_, AppState>,
 ) -> Result<SaveNotionConfigResult, String> {
-    let result = database_work(state.db.clone(), move |db|
-        db.save_notion_config(&config, discard_pending.unwrap_or(false), expected_pending_version)).await?;
-    if matches!(result, SaveNotionConfigResult::Saved) { state.sync.configuration_changed(); }
+    let (result, sync_effect) = database_work(state.db.clone(), move |db|
+        db.save_notion_config_with_sync_effect(&config, discard_pending.unwrap_or(false), expected_pending_version)).await?;
+    if matches!(result, SaveNotionConfigResult::Saved) {
+        match sync_effect {
+            database::NotionConfigSyncEffect::FullReconfigure => state.sync.configuration_changed(),
+            database::NotionConfigSyncEffect::WakePendingOnly => state.sync.wake_pending(),
+            database::NotionConfigSyncEffect::None => {}
+        }
+    }
     Ok(result)
 }
 
@@ -591,6 +597,14 @@ async fn fetch_gallery_feed_cmd(
 }
 
 #[tauri::command]
+async fn fetch_gallery_image_cmd(
+    image_url: String,
+    proxy_url: Option<String>,
+) -> Result<gallery::FetchedGalleryImage, String> {
+    gallery::fetch_gallery_image(image_url, proxy_url).await
+}
+
+#[tauri::command]
 fn open_external_url_cmd(url: String) -> Result<(), String> {
     gallery::open_external_url(&url)
 }
@@ -910,6 +924,7 @@ pub fn run() {
             is_main_maximized,
             pulse_fx_ambient,
             fetch_gallery_feed_cmd,
+            fetch_gallery_image_cmd,
             open_external_url_cmd
         ])
         .run(tauri::generate_context!())

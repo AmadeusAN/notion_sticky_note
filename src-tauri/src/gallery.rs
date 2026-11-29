@@ -547,6 +547,52 @@ pub async fn fetch_gallery_feed(request: GalleryFeedRequest) -> Result<Vec<Remot
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchedGalleryImage {
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+}
+
+pub async fn fetch_gallery_image(
+    image_url: String,
+    proxy_url: Option<String>,
+) -> Result<FetchedGalleryImage, String> {
+    let trimmed = image_url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "图片地址格式无效".to_string())?;
+    let scheme = parsed.scheme();
+    if scheme != "http" && scheme != "https" {
+        return Err("仅支持加载 http/https 远程图片".into());
+    }
+    let client = gallery_client(proxy_url.as_deref())?;
+    let resp = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|e| format!("无法拉取画廊图片: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("画廊图片返回状态 HTTP {}", resp.status().as_u16()));
+    }
+    let mime_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("").trim().to_string())
+        .filter(|s| s.starts_with("image/"))
+        .unwrap_or_else(|| "image/jpeg".to_string());
+    let data = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("读取画廊图片数据失败: {e}"))?;
+    if data.len() > 5 * 1024 * 1024 {
+        return Err("画廊图片体积超过 5MB 上限".into());
+    }
+    Ok(FetchedGalleryImage {
+        mime_type,
+        bytes: data.to_vec(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
