@@ -12,7 +12,7 @@ const english = {
   "设置": "Settings",
   "关闭": "Close",
   "外观": "Appearance",
-  "已按浅色 / 深色分类。默认浅色「Classic Paper」、深色「Dark OLED」； 实际显示会跟随系统外观自动切换。当前生效：": "Choose light and dark themes separately. Defaults: Classic Paper / Dark OLED. The active theme follows Windows appearance. Current: ",
+  "已按浅色 / 深色分类。默认浅色「Notion」、深色「Dark OLED」； 实际显示会跟随系统外观自动切换。当前生效：": "Choose light and dark themes separately. Defaults: Notion / Dark OLED. The active theme follows Windows appearance. Current: ",
   "字体": "Font",
   "预览：": "Preview: ",
   "今日待办 · Sticky Note": "Today’s tasks · Sticky Note",
@@ -420,7 +420,6 @@ const english = {
   "雪花": "Snow",
   "墨迹": "Ink",
   "萤火": "Fireflies",
-  "Classic Paper": "Classic Paper",
   "Glass Mist": "Glass Mist",
   "Dark OLED": "Dark OLED",
   "Notion Dark": "Notion Dark",
@@ -567,11 +566,11 @@ const english = {
   "已拉取 {count} 条…": "Pulled {count}…",
   "待同步 {count}": "{count} pending",
   "无法读取待同步本地任务": "Unable to read pending local tasks.",
-  "Notion 已接收，但本地同步状态未能保存": "Notion accepted the update, but local sync state could not be saved."
+  "Notion 已接收，但本地同步状态未能保存": "Notion accepted the update, but local sync state could not be saved.",
+  "收起详情": "Collapse panel"
 } as const;
 export type MessageKey = keyof typeof english;
 const chinese: Partial<Record<MessageKey, string>> = {
-  "Classic Paper": "经典纸张",
   "Glass Mist": "雾面玻璃",
   "Dark OLED": "OLED 深黑",
   "Notion Dark": "Notion 深色",

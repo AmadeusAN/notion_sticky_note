@@ -426,7 +426,7 @@ mod tests {
         fixture.writer.update_appearance(fixture.appearance("latest"), 2).unwrap();
         assert_eq!(fixture.writer.latest_appearance().theme, "latest");
         tokio::time::advance(Duration::from_millis(199)).await;
-        assert_eq!(fixture.db.load_settings().unwrap().theme, "paper");
+        assert_eq!(fixture.db.load_settings().unwrap().theme, "notion");
         tokio::time::advance(Duration::from_millis(1)).await;
         fixture.event(2, AppearanceSaveStatus::Saved).await;
         assert_eq!(fixture.db.load_settings().unwrap().theme, "latest");
@@ -490,7 +490,7 @@ mod tests {
         assert!(fixture.writer.state.lock().unwrap().appearance.dirty);
         fixture.sql("DROP TRIGGER reject_appearance;");
         tokio::time::advance(Duration::from_secs(60)).await;
-        assert_eq!(fixture.db.load_settings().unwrap().theme, "paper");
+        assert_eq!(fixture.db.load_settings().unwrap().theme, "notion");
         assert_eq!(fixture.writer.save_state().status, AppearanceSaveStatus::Error);
         fixture.writer.update_appearance(fixture.appearance("new-input"), 2).unwrap();
         tokio::time::advance(Duration::from_millis(200)).await;
@@ -506,7 +506,7 @@ mod tests {
         fixture.writer.update_window_state(window(-50)).unwrap();
         assert!(fixture.writer.flush().await.is_err());
         assert_eq!(fixture.writer.save_state().status, AppearanceSaveStatus::Error);
-        assert_eq!(fixture.db.load_settings().unwrap().theme, "paper");
+        assert_eq!(fixture.db.load_settings().unwrap().theme, "notion");
         assert_eq!(fixture.db.load_window_state().unwrap(), Some(window(-50)));
         fixture.sql("DROP TRIGGER reject_appearance;");
         fixture.writer.flush().await.unwrap();
@@ -539,7 +539,7 @@ mod tests {
         fixture.writer.update_appearance(fixture.appearance("stopped"), 1).unwrap();
         fixture.writer.stop();
         tokio::time::advance(Duration::from_secs(10)).await;
-        assert_eq!(fixture.db.load_settings().unwrap().theme, "paper");
+        assert_eq!(fixture.db.load_settings().unwrap().theme, "notion");
         assert!(fixture.writer.update_appearance(fixture.appearance("rejected"), 2).is_err());
         assert!(fixture.writer.update_window_state(window(10)).is_err());
         assert!(fixture.writer.flush().await.is_err());

@@ -205,6 +205,7 @@ function buildPreviewTasks(): Task[] {
       updatedTime: now - 3000,
       groupId: "preview-focus",
       position: 1,
+      syncStatus: "synced",
     },
     {
       id: "preview-focus-2",
@@ -243,6 +244,7 @@ function buildPreviewTasks(): Task[] {
       updatedTime: now - 1000,
       groupId: "preview-focus",
       position: 3,
+      syncStatus: "synced",
     },
     {
       id: "preview-backlog-1",
@@ -262,6 +264,7 @@ function buildPreviewTasks(): Task[] {
       updatedTime: now - 500,
       groupId: "preview-backlog",
       position: 1,
+      syncStatus: "synced",
     },
     {
       id: "preview-backlog-2",
@@ -468,17 +471,17 @@ export async function apiGetSettings(): Promise<SettingsSnapshot> {
     return {
       appearanceSaveState: { revision: 0, status: "error", error: "浏览器仅预览，外观设置不会保存。" },
       settings: {
-      theme: "paper",
-      lightTheme: "paper",
+      theme: "notion",
+      lightTheme: "notion",
       darkTheme: "dark",
       font: "hand",
       fxTheme: "leaf",
       fxIntensity: 1,
       fxEdgeBoost: true,
-      noteBg: "#f6f0df",
-      noteFg: "#3a3226",
-      noteAccent: "#c4a35a",
-      notePop: "#e8a87c",
+      noteBg: "#ffffff",
+      noteFg: "#37352f",
+      noteAccent: "#2383e2",
+      notePop: "#2383e2",
       dockHandle: "grip",
       notion: {
         token: "",

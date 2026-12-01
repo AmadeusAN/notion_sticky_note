@@ -119,19 +119,6 @@ html[data-dock-phase="collapsed"][data-surface="motion"] .app-shell {
   transition: box-shadow 180ms ease, background 180ms ease, color 180ms ease;
 }
 
-.theme-paper .sticky-note {
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.25), rgba(255, 248, 200, 0.05)),
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 27px,
-      rgba(180, 140, 60, 0.08) 28px
-    ),
-    radial-gradient(ellipse at 85% 12%, rgba(255, 255, 255, 0.35), transparent 40%),
-    var(--note-bg);
-}
-
 
 .theme-glass .sticky-note {
   border-radius: 18px;
@@ -508,7 +495,8 @@ html[data-dock-phase="collapsed"][data-surface="motion"] .app-shell {
   flex: 1;
   min-height: 0;
   scrollbar-gutter: stable;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 4px 12px 14px;
   display: flex;
   flex-direction: column;
@@ -525,6 +513,7 @@ html[data-dock-phase="collapsed"][data-surface="motion"] .app-shell {
 }
 
 .task-item {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -2241,10 +2230,12 @@ html[data-window-mode="workspace"] .app-shell {
 }
 
 .workspace-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .workspace-sidebar {
@@ -3151,6 +3142,7 @@ html[data-window-mode="workspace"] .app-shell {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  overflow-x: hidden;
   overflow-y: auto;
   min-height: 0;
 }
@@ -3231,6 +3223,41 @@ html[data-window-mode="workspace"] .app-shell {
   cursor: pointer;
   min-width: 0;
   transition: background 120ms ease, box-shadow 120ms ease;
+}
+
+.cal-pill.is-synced::after,
+.cal-span-bar.is-synced:not(.cont-right)::after,
+.cal-timed-card.is-synced::after,
+.task-item.is-synced::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  right: 0;
+  width: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 163, 74, 0.52) 0%,
+    #16a34a 50%,
+    rgba(22, 163, 74, 0.52) 100%
+  );
+  box-shadow: 0 0 6px rgba(22, 163, 74, 0.42);
+  pointer-events: none;
+  z-index: 3;
+}
+
+html[data-mode="dark"] .cal-pill.is-synced::after,
+html[data-mode="dark"] .cal-span-bar.is-synced:not(.cont-right)::after,
+html[data-mode="dark"] .cal-timed-card.is-synced::after,
+html[data-mode="dark"] .task-item.is-synced::after {
+  background: linear-gradient(
+    180deg,
+    rgba(74, 222, 128, 0.58) 0%,
+    #4ade80 50%,
+    rgba(74, 222, 128, 0.58) 100%
+  );
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
 }
 
 .cal-span-resize-handle {
@@ -3840,24 +3867,39 @@ html[data-window-mode="workspace"] .app-shell {
   color: var(--note-fg);
 }
 
-/* M3 Right-Side Task Inspector Drawer ---------------------------------- */
+/* M3 Right-Side Task Inspector Overlay Drawer -------------------------- */
 .task-inspector {
-  width: 296px;
-  flex-shrink: 0;
-  border-left: 1px solid color-mix(in srgb, var(--note-fg) 9%, transparent);
-  background: color-mix(in srgb, var(--note-card, var(--note-bg)) 72%, var(--note-bg));
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  width: 340px;
+  max-width: min(380px, calc(100% - 24px));
+  border-left: 1px solid color-mix(in srgb, var(--note-fg) 10%, transparent);
+  background: color-mix(in srgb, var(--note-card, var(--note-bg)) 94%, var(--note-bg));
+  backdrop-filter: blur(18px) saturate(1.12);
+  box-shadow:
+    -12px 0 32px rgba(15, 23, 42, 0.14),
+    -2px 0 8px rgba(15, 23, 42, 0.06);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  animation: inspectorSlideIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: inspectorSlideIn 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-mode="dark"] .task-inspector {
+  box-shadow:
+    -16px 0 38px rgba(0, 0, 0, 0.56),
+    -2px 0 10px rgba(0, 0, 0, 0.35);
 }
 
 @keyframes inspectorSlideIn {
   from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateX(28px);
   }
   to {
     opacity: 1;
@@ -3870,6 +3912,27 @@ html[data-window-mode="workspace"] .app-shell {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.inspector-collapse-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--note-muted);
+}
+
+.inspector-collapse-btn:hover {
+  color: var(--note-fg);
+}
+
+.inspector-collapse-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .inspector-complete-pill {

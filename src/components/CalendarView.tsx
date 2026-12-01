@@ -48,6 +48,10 @@ import {
 
 export type CalendarMode = "month" | "week" | "day";
 
+function isTaskSynced(task: Task): boolean {
+  return (task.syncStatus ?? (task.notionId ? "synced" : "local")) === "synced";
+}
+
 interface Props {
   tasks: Task[];
   selectedTaskId: string | null;
@@ -1502,7 +1506,7 @@ export function CalendarView({
                                           if (justResizedRef.current) return;
                                           onSelectTask(task);
                                         }}
-                                        className={`cal-pill is-multiday-inline${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                        className={`cal-pill is-multiday-inline${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                                       >
                                         <button
                                           type="button"
@@ -1519,17 +1523,13 @@ export function CalendarView({
                                           {`${span.startDate.slice(5)}→${span.endDate.slice(5)}`}
                                         </span>
                                         <span className="cal-pill-title">{task.title}</span>
-                                        {(task.syncStatus === "synced" || task.syncStatus === "pending") && (
+                                        {task.syncStatus === "pending" && (
                                           <span
-                                            className={`cal-sync-dot is-${task.syncStatus}`}
+                                            className="cal-sync-dot is-pending"
                                             aria-hidden="true"
-                                            title={
-                                              task.syncStatus === "synced"
-                                                ? l.t("已同步到 Notion")
-                                                : l.t("等待同步到 Notion")
-                                            }
+                                            title={l.t("等待同步到 Notion")}
                                           >
-                                            {task.syncStatus === "synced" ? "✓" : "↻"}
+                                            ↻
                                           </span>
                                         )}
                                         {editable && renderSpanResizeHandle(span)}
@@ -1557,7 +1557,7 @@ export function CalendarView({
                                         if (justResizedRef.current) return;
                                         onSelectTask(task);
                                       }}
-                                      className={`cal-pill${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                      className={`cal-pill${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                                     >
                                       <button
                                         type="button"
@@ -1574,17 +1574,13 @@ export function CalendarView({
                                         <span className="cal-pill-time">{span.startTime}</span>
                                       )}
                                       <span className="cal-pill-title">{task.title}</span>
-                                      {(task.syncStatus === "synced" || task.syncStatus === "pending") && (
+                                      {task.syncStatus === "pending" && (
                                         <span
-                                          className={`cal-sync-dot is-${task.syncStatus}`}
+                                          className="cal-sync-dot is-pending"
                                           aria-hidden="true"
-                                          title={
-                                            task.syncStatus === "synced"
-                                              ? l.t("已同步到 Notion")
-                                              : l.t("等待同步到 Notion")
-                                          }
+                                          title={l.t("等待同步到 Notion")}
                                         >
-                                          {task.syncStatus === "synced" ? "✓" : "↻"}
+                                          ↻
                                         </span>
                                       )}
                                       {editable && renderSpanResizeHandle(span)}
@@ -1624,7 +1620,7 @@ export function CalendarView({
                                   if (justResizedRef.current) return;
                                   onSelectTask(task);
                                 }}
-                                className={`cal-span-bar${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${bar.continuesLeft ? " cont-left" : ""}${bar.continuesRight ? " cont-right" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                className={`cal-span-bar${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${bar.continuesLeft ? " cont-left" : ""}${bar.continuesRight ? " cont-right" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                                 style={{
                                   left: `calc(${(bar.colStart / 7) * 100}% + 3px)`,
                                   width: `calc(${(bar.colSpan / 7) * 100}% - 6px)`,
@@ -1643,17 +1639,13 @@ export function CalendarView({
                                   }}
                                 />
                                 <span className="cal-pill-title">{task.title}</span>
-                                {(task.syncStatus === "synced" || task.syncStatus === "pending") && (
+                                {task.syncStatus === "pending" && (
                                   <span
-                                    className={`cal-sync-dot is-${task.syncStatus}`}
+                                    className="cal-sync-dot is-pending"
                                     aria-hidden="true"
-                                    title={
-                                      task.syncStatus === "synced"
-                                        ? l.t("已同步到 Notion")
-                                        : l.t("等待同步到 Notion")
-                                    }
+                                    title={l.t("等待同步到 Notion")}
                                   >
-                                    {task.syncStatus === "synced" ? "✓" : "↻"}
+                                    ↻
                                   </span>
                                 )}
                                 {isResizingSpan && (
@@ -1849,7 +1841,7 @@ export function CalendarView({
                                 if (justResizedRef.current) return;
                                 onSelectTask(task);
                               }}
-                              className={`cal-timed-card${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                              className={`cal-timed-card${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                               style={{
                                 top: `${ev.top}px`,
                                 height: `${height}px`,

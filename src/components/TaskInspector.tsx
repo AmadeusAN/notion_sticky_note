@@ -99,20 +99,23 @@ export function TaskInspector({ task, groups, onSave, onToggle, onDelete, onClos
       <div className="inspector-head">
         <button
           type="button"
+          className="icon-btn inspector-collapse-btn"
+          aria-label={l.t("收起详情")}
+          title={l.t("收起详情")}
+          onClick={onClose}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 7l5 5-5 5" />
+            <path d="M13 7l5 5-5 5" />
+          </svg>
+        </button>
+        <button
+          type="button"
           className={`inspector-complete-pill${task.completed ? " done" : ""}`}
           onClick={() => void onToggle(task.id)}
         >
           <span className="inspector-check-dot">{task.completed ? "✓" : ""}</span>
           <span>{task.completed ? l.t("已完成") : l.t("标记完成")}</span>
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={l.t("关闭")}
-          title={l.t("关闭")}
-          onClick={onClose}
-        >
-          ×
         </button>
       </div>
 

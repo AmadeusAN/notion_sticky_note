@@ -1,22 +1,20 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useSettingsStore } from "../stores/settingsStore";
-import { themes } from "../themes";
 
 interface Props {
   hostRef: RefObject<HTMLDivElement | null>;
   enabled: boolean;
 }
 
-/** Subtle edge glow on glass/card/motion sticky surfaces; flat paper surfaces stay clean. */
+/** Subtle edge glow on sticky surfaces. */
 export function NoteEdgeEffects({ hostRef, enabled }: Props) {
   const themeId = useSettingsStore((s) => s.theme);
-  const paper = themes[themeId].surface === "paper";
   const layerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const host = hostRef.current;
     const layer = layerRef.current;
-    if (!host || !layer || paper) return;
+    if (!host || !layer) return;
 
     const preferences = [
       window.matchMedia("(prefers-reduced-motion: reduce)"),
@@ -93,9 +91,7 @@ export function NoteEdgeEffects({ hostRef, enabled }: Props) {
       window.removeEventListener("blur", rest);
       document.removeEventListener("visibilitychange", configure);
     };
-  }, [enabled, paper, themeId, hostRef]);
-
-  if (paper) return null;
+  }, [enabled, themeId, hostRef]);
 
   return (
     <div

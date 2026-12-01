@@ -435,12 +435,15 @@ impl Database {
         let mut values = rows.collect::<Result<HashMap<_, _>, _>>().map_err(|e| e.to_string())?;
         let mut settings = AppSettings::default();
         if let Some(theme) = values.remove("theme") {
-            settings.theme = theme;
+            settings.theme = if theme == "paper" { "notion".into() } else { theme };
         }
-        settings.light_theme = values.remove("light_theme").unwrap_or_else(|| match settings.theme.as_str() {
-            "dark" | "notionDark" | "cardInk" | "inkMotion" => "paper".into(),
-            other => other.to_string(),
-        });
+        settings.light_theme = values
+            .remove("light_theme")
+            .map(|theme| if theme == "paper" { "notion".into() } else { theme })
+            .unwrap_or_else(|| match settings.theme.as_str() {
+                "dark" | "notionDark" | "cardInk" | "inkMotion" => "notion".into(),
+                other => other.to_string(),
+            });
         settings.dark_theme = values.remove("dark_theme").unwrap_or_else(|| match settings.theme.as_str() {
             "dark" | "notionDark" | "cardInk" | "inkMotion" => settings.theme.clone(),
             _ => "dark".into(),
@@ -3066,8 +3069,8 @@ mod tests {
         appearance.note_fg = "#000000".into();
         assert!(db.save_appearance(&appearance).is_err());
         let settings = db.load_settings().unwrap();
-        assert_eq!(settings.theme, "paper");
-        assert_eq!(settings.light_theme, "paper");
+        assert_eq!(settings.theme, "notion");
+        assert_eq!(settings.light_theme, "notion");
         assert_eq!(settings.note_bg, AppSettings::default().note_bg);
         assert_eq!(settings.notion, config);
         db.conn.lock().unwrap().execute_batch("DROP TRIGGER reject_palette;").unwrap();

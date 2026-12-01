@@ -1,5 +1,4 @@
 export type ThemeId =
-  | "paper"
   | "glass"
   | "dark"
   | "notion"
@@ -15,7 +14,7 @@ export type ThemeId =
   | "sunsetMotion"
   | "inkMotion";
 
-export type ThemeSurface = "paper" | "flat" | "glass" | "layered" | "motion";
+export type ThemeSurface = "flat" | "glass" | "layered" | "motion";
 export type ThemeGroup = "flat" | "layered" | "motion";
 export type ThemeMode = "light" | "dark";
 
@@ -39,20 +38,6 @@ export interface ThemeConfig {
 
 export const themes: Record<ThemeId, ThemeConfig> = {
   // —— Flat ——
-  paper: {
-    id: "paper",
-    label: "Classic Paper",
-    group: "flat",
-    mode: "light",
-    background: "#fff4a3",
-    foreground: "#2a2418",
-    muted: "#6b5e45",
-    accent: "#c45c26",
-    pop: "#c45c26",
-    popSoft: "rgba(196, 92, 38, 0.12)",
-    border: "rgba(120, 90, 40, 0.18)",
-    surface: "paper",
-  },
   glass: {
     id: "glass",
     label: "Glass Mist",
@@ -273,7 +258,7 @@ export const themes: Record<ThemeId, ThemeConfig> = {
 
 export const themeIds = Object.keys(themes) as ThemeId[];
 
-export const DEFAULT_LIGHT_THEME: ThemeId = "paper";
+export const DEFAULT_LIGHT_THEME: ThemeId = "notion";
 export const DEFAULT_DARK_THEME: ThemeId = "dark";
 
 

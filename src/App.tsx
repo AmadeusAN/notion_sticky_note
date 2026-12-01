@@ -38,7 +38,7 @@ function App() {
   const exitDialogOpen = exitState.status === "error" || (exitState.status === "saving" && exitState.error !== null);
   const refreshTaskView = useTaskStore((s) => s.refreshTaskView);
   const connectSyncState = useTaskStore((s) => s.connectSyncState);
-  const theme = themes[themeId] ?? themes.paper;
+  const theme = themes[themeId] ?? themes.notion;
   const font = fonts[fontId] ?? fonts.hand;
   const dock = useDockStore((s) => s.snapshot);
   const connectDock = useDockStore((s) => s.connectDock);
@@ -108,11 +108,9 @@ function App() {
     document.documentElement.style.setProperty("--note-border", theme.border);
     document.documentElement.style.setProperty(
       "--note-radius",
-      theme.surface === "paper"
-        ? "2px 2px 10px 10px"
-        : theme.surface === "layered" || theme.surface === "motion"
-          ? "16px"
-          : "12px",
+      theme.surface === "layered" || theme.surface === "motion"
+        ? "16px"
+        : "12px",
     );
     document.documentElement.dataset.motion =
       theme.surface === "motion" ? "on" : "off";

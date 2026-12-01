@@ -26,10 +26,10 @@ function deferred<T>() {
 
 const snapshot = (revision = 4): SettingsSnapshot => ({
   settings: {
-    theme: "paper", lightTheme: "paper", darkTheme: "dark", font: "hand",
+    theme: "notion", lightTheme: "notion", darkTheme: "dark", font: "hand",
     fxTheme: "leaf", fxIntensity: 1, fxEdgeBoost: true, dockHandle: "grip",
-    noteBg: themes.paper.background, noteFg: themes.paper.foreground,
-    noteAccent: themes.paper.accent, notePop: themes.paper.pop,
+    noteBg: themes.notion.background, noteFg: themes.notion.foreground,
+    noteAccent: themes.notion.accent, notePop: themes.notion.pop,
     notion: { token: "fixture", databaseId: "fixture", doneProperty: "done?", titleProperty: "Name",
       dateProperty: "Date", statusProperty: "Status", statusDoneValue: "Done", statusTodoValue: "Not started",
       syncLocalToNotion: true, groupProperty: "Tags 2", defaultTagProperty: "Tags", defaultTagValue: "event" },
@@ -211,7 +211,7 @@ describe("settings lifecycle", () => {
     await store.getState().setLightThemeLocal("glass");
     await store.getState().flushAppearance();
     expect(api.apiUpdateAppearance).not.toHaveBeenCalled();
-    expect(store.getState().theme).toBe("paper");
+    expect(store.getState().theme).toBe("notion");
     await store.getState().hydrate();
     expect(store.getState().hydrated).toBe(true);
     expect(store.getState().hydrationError).toBeNull();

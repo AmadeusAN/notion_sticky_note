@@ -15,7 +15,7 @@ it("formats plural counts, dates and labels without interpreting user content", 
   expect(translate("en", "导入 {count} 条任务", { count: 2 })).toBe("Import 2 tasks");
   expect(translate("zh-CN", "导入 {count} 条任务", { count: 2 })).toBe("导入 2 条任务");
   expect(displayLabel("en", "樱花")).toBe("Sakura");
-  expect(displayLabel("zh-CN", "Classic Paper")).toBe("经典纸张");
+  expect(displayLabel("zh-CN", "Notion Dark")).toBe("Notion 深色");
   expect(displayLabel("en", "My custom content")).toBe("My custom content");
   expect(translate("en", "永久删除「{title}」？此操作无法撤销。", { title: "{count}，中文;User task" }))
     .toBe("Permanently delete “{count}，中文;User task”? This cannot be undone.");

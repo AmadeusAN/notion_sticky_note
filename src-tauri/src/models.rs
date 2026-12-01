@@ -313,19 +313,19 @@ fn default_fx_edge_boost() -> bool {
 }
 
 fn default_note_bg() -> String {
-    "#f6f0df".into()
+    "#ffffff".into()
 }
 
 fn default_note_fg() -> String {
-    "#3a3226".into()
+    "#37352f".into()
 }
 
 fn default_note_accent() -> String {
-    "#c4a35a".into()
+    "#2383e2".into()
 }
 
 fn default_note_pop() -> String {
-    "#e8a87c".into()
+    "#2383e2".into()
 }
 
 fn default_dock_handle() -> String {
@@ -333,7 +333,7 @@ fn default_dock_handle() -> String {
 }
 
 fn default_light_theme() -> String {
-    "paper".into()
+    "notion".into()
 }
 
 fn default_dark_theme() -> String {
@@ -343,7 +343,7 @@ fn default_dark_theme() -> String {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "paper".into(),
+            theme: "notion".into(),
             light_theme: default_light_theme(),
             dark_theme: default_dark_theme(),
             font: "hand".into(),

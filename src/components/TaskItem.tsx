@@ -36,6 +36,7 @@ export const TaskItem = memo(function TaskItem({ task, onDelete, onEdit, canDrag
   const itemClass = [
     "task-item",
     task.completed ? "done" : "",
+    syncStatus === "synced" ? "is-synced" : "",
     canDragRow ? "is-draggable" : "",
     sortable?.className ?? "",
   ]
@@ -78,29 +79,27 @@ export const TaskItem = memo(function TaskItem({ task, onDelete, onEdit, canDrag
       <div className="task-body">
         <div className="task-title-line">
           <p className="task-text">{task.title}</p>
-          <span
-            className={`task-sync-badge is-${syncStatus}`}
-            title={
-              syncStatus === "synced"
-                ? l.t("已同步到 Notion")
-                : syncStatus === "pending"
+          {syncStatus !== "synced" && (
+            <span
+              className={`task-sync-badge is-${syncStatus}`}
+              title={
+                syncStatus === "pending"
                   ? l.t("等待同步到 Notion")
                   : syncStatus === "unscheduled"
                     ? l.t("未排期（暂不同步）")
                     : l.t("仅本地保存")
-            }
-            aria-label={
-              syncStatus === "synced"
-                ? l.t("已同步到 Notion")
-                : syncStatus === "pending"
+              }
+              aria-label={
+                syncStatus === "pending"
                   ? l.t("等待同步到 Notion")
                   : syncStatus === "unscheduled"
                     ? l.t("未排期（暂不同步）")
                     : l.t("仅本地保存")
-            }
-          >
-            {syncStatus === "synced" ? "✓" : syncStatus === "pending" ? "↻" : "○"}
-          </span>
+              }
+            >
+              {syncStatus === "pending" ? "↻" : "○"}
+            </span>
+          )}
         </div>
         {(task.progress || task.remain || scheduleLabel || reminderLabel || task.tags.length > 0) && (
           <div className="task-meta">

@@ -287,7 +287,7 @@ export function SettingsPanel({ onClose }: Props) {
             >
               <h3 className="settings-card-title">{l.t("外观主题")}</h3>
               <p className="hint" style={{ margin: 0 }}>
-                {l.t("已按浅色 / 深色分类。默认浅色「Classic Paper」、深色「Dark OLED」； 实际显示会跟随系统外观自动切换。当前生效：")}<strong style={{ marginLeft: 4 }}>{l.label(themes[theme]?.label ?? theme)}</strong>
+                {l.t("已按浅色 / 深色分类。默认浅色「Notion」、深色「Dark OLED」； 实际显示会跟随系统外观自动切换。当前生效：")}<strong style={{ marginLeft: 4 }}>{l.label(themes[theme]?.label ?? theme)}</strong>
               </p>
 
               <div className="settings-themes-split">
