@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   AppIconId,
   AppIconPresetId,
+  CalendarFocusEdgeMode,
   CalendarFocusStyle,
   CalendarHoverBackdrop,
   GalleryFeedConfig,
@@ -34,6 +35,7 @@ import {
 
 const FOCUS_STYLE_KEY = "sticky_calendar_focus_style";
 const FOCUS_SIZE_KEY = "sticky_calendar_focus_size";
+const FOCUS_EDGE_MODE_KEY = "sticky_calendar_focus_edge_mode";
 const HOVER_SCALE_KEY = "sticky_calendar_hover_scale";
 const HOVER_BACKDROP_KEY = "sticky_calendar_hover_backdrop";
 const HOVER_CARD_ENABLED_KEY = "sticky_calendar_hover_card_enabled";
@@ -87,6 +89,16 @@ function readSavedFocusStyle(): CalendarFocusStyle {
     // Ignore storage unavailability in headless or restricted contexts.
   }
   return "smooth";
+}
+
+function readSavedFocusEdgeMode(): CalendarFocusEdgeMode {
+  try {
+    const raw = window.localStorage.getItem(FOCUS_EDGE_MODE_KEY);
+    if (raw === "adjacent" || raw === "padding") return raw;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return "adjacent";
 }
 
 function readSavedFocusSize(): number {
@@ -177,6 +189,14 @@ function writeSavedFocusStyle(style: CalendarFocusStyle): void {
   }
 }
 
+function writeSavedFocusEdgeMode(mode: CalendarFocusEdgeMode): void {
+  try {
+    window.localStorage.setItem(FOCUS_EDGE_MODE_KEY, mode);
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
 function writeSavedFocusSize(size: number): void {
   try {
     window.localStorage.setItem(FOCUS_SIZE_KEY, String(size));
@@ -260,6 +280,7 @@ interface ModeState {
   error: string | null;
   calendarFocusStyle: CalendarFocusStyle;
   calendarFocusSize: number;
+  calendarFocusEdgeMode: CalendarFocusEdgeMode;
   calendarHoverScale: number;
   calendarHoverBackdrop: CalendarHoverBackdrop;
   calendarHoverCardEnabled: boolean;
@@ -278,6 +299,7 @@ interface ModeState {
   minimize: () => Promise<void>;
   setCalendarFocusStyle: (style: CalendarFocusStyle) => void;
   setCalendarFocusSize: (size: number) => void;
+  setCalendarFocusEdgeMode: (mode: CalendarFocusEdgeMode) => void;
   setCalendarHoverScale: (scale: number) => void;
   setCalendarHoverBackdrop: (backdrop: CalendarHoverBackdrop) => void;
   setCalendarHoverCardEnabled: (enabled: boolean) => void;
@@ -294,6 +316,7 @@ interface ModeState {
 export function createModeStore() {
   const initialFocusStyle = readSavedFocusStyle();
   const initialFocusSize = readSavedFocusSize();
+  const initialFocusEdgeMode = readSavedFocusEdgeMode();
   const initialHoverScale = readSavedHoverScale();
   const initialHoverBackdrop = readSavedHoverBackdrop();
   const initialHoverCardEnabled = readSavedHoverCardEnabled();
@@ -326,6 +349,7 @@ export function createModeStore() {
     error: null,
     calendarFocusStyle: initialFocusStyle,
     calendarFocusSize: initialFocusSize,
+    calendarFocusEdgeMode: initialFocusEdgeMode,
     calendarHoverScale: initialHoverScale,
     calendarHoverBackdrop: initialHoverBackdrop,
     calendarHoverCardEnabled: initialHoverCardEnabled,
@@ -546,6 +570,11 @@ export function createModeStore() {
       const clamped = clampFocusSize(size);
       writeSavedFocusSize(clamped);
       set({ calendarFocusSize: clamped });
+    },
+
+    setCalendarFocusEdgeMode: (edgeMode) => {
+      writeSavedFocusEdgeMode(edgeMode);
+      set({ calendarFocusEdgeMode: edgeMode });
     },
 
     setCalendarHoverScale: (scale) => {

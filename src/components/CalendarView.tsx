@@ -126,6 +126,7 @@ export function CalendarView({
   );
   const focusStyle = useModeStore((s) => s.calendarFocusStyle);
   const focusSize = useModeStore((s) => s.calendarFocusSize);
+  const focusEdgeMode = useModeStore((s) => s.calendarFocusEdgeMode);
   const hoverScale = useModeStore((s) => s.calendarHoverScale);
   const hoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
   const hoverCardEnabled = useModeStore((s) => s.calendarHoverCardEnabled);
@@ -368,6 +369,34 @@ export function CalendarView({
     for (let i = 0; i < monthGrid.length; i += 7) rows.push(monthGrid.slice(i, i + 7));
     return rows;
   }, [monthGrid]);
+
+  const adjacentWings = useMemo(() => {
+    if (focusStyle !== "smooth" || focusEdgeMode !== "adjacent") return null;
+    const rowCount = Math.max(1, monthWeeks.length);
+    const buildWing = (monthOffset: -1 | 1, colIndices: readonly [number, number]) => {
+      const targetDate = new Date(cursorDate.getFullYear(), cursorDate.getMonth() + monthOffset, 1);
+      const targetYear = targetDate.getFullYear();
+      const targetMonth = targetDate.getMonth();
+      const grid = getMonthGridDays(targetYear, targetMonth);
+      const rows: string[][] = [];
+      for (let i = 0; i < grid.length; i += 7) rows.push(grid.slice(i, i + 7));
+      while (rows.length < rowCount && rows.length > 0) {
+        const lastRow = rows[rows.length - 1];
+        rows.push(lastRow.map((d) => addDays(d, 7)));
+      }
+      const trimmed = rows.slice(0, rowCount);
+      const cells = trimmed.flatMap((week) => [
+        week[colIndices[0]],
+        week[colIndices[1]],
+      ]);
+      const label = new Intl.DateTimeFormat(l.locale, { month: "short" }).format(targetDate);
+      return { targetMonth, targetYear, label, cells };
+    };
+    return {
+      prev: buildWing(-1, [5, 6]),
+      next: buildWing(1, [0, 1]),
+    };
+  }, [focusStyle, focusEdgeMode, monthWeeks.length, cursorDate, l.locale]);
 
   const defaultFocusCoord = useMemo(() => {
     for (let r = 0; r < monthWeeks.length; r++) {
@@ -629,7 +658,16 @@ export function CalendarView({
       }
       if (!weeksEl) return;
 
-      const s = computeSmoothLensState(x, y, Math.max(1, monthWeeks.length), 1.42, 1.38, focusSize);
+      const s = computeSmoothLensState(
+        x,
+        y,
+        Math.max(1, monthWeeks.length),
+        1.42,
+        1.38,
+        focusSize,
+        0.18,
+        0.08,
+      );
       const tx = s.txCanvasPct.toFixed(3);
       const ty = s.tyCanvasPct.toFixed(3);
       weeksEl.style.transform = `translate3d(${tx}%, ${ty}%, 0)`;
@@ -966,7 +1004,58 @@ export function CalendarView({
   }, [isDaySpanResizing, onRescheduleTask, updateMonthFocusAtPoint]);
 
   const handleMonthPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const targetEl = e.target as Element | null;
+    if (targetEl?.closest(".cal-adjacent-month-wing")) {
+      updateMonthFocusAtPoint(e.clientX, e.clientY);
+      clearHoveredCell();
+      return;
+    }
+
+    const liftedCardEl = targetEl?.closest(".cal-day-cell.is-hover-lifted .cal-day-card");
+    if (liftedCardEl) {
+      if (hoverCardEnabled && mode === "month" && !moveDragRef.current && !daySpanResizeRef.current) {
+        const hostCell = liftedCardEl.closest<HTMLDivElement>(".cal-day-cell[data-day]");
+        if (hostCell?.dataset.day) {
+          updateHoveredCellFromPointer(
+            hostCell.dataset.day,
+            Number(hostCell.dataset.col ?? 0),
+            Number(hostCell.dataset.row ?? 0),
+            hostCell,
+            e.clientX,
+            e.clientY,
+          );
+        }
+      }
+      return;
+    }
+
     updateMonthFocusAtPoint(e.clientX, e.clientY);
+
+    if (
+      hoverCardEnabled &&
+      mode === "month" &&
+      !moveDragRef.current &&
+      !daySpanResizeRef.current &&
+      targetEl?.closest(".cal-span-bar") &&
+      typeof document.elementsFromPoint === "function"
+    ) {
+      const hitCell = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .find(
+          (el): el is HTMLDivElement =>
+            el instanceof HTMLDivElement && el.matches(".cal-day-cell[data-day]"),
+        );
+      if (hitCell?.dataset.day) {
+        updateHoveredCellFromPointer(
+          hitCell.dataset.day,
+          Number(hitCell.dataset.col ?? 0),
+          Number(hitCell.dataset.row ?? 0),
+          hitCell,
+          e.clientX,
+          e.clientY,
+        );
+      }
+    }
   };
 
   const beginTaskMoveDrag = (e: ReactPointerEvent, task: Task, span: TaskSpan | null) => {
@@ -1354,6 +1443,7 @@ export function CalendarView({
           {mode === "month" ? (
             <div
               className={`cal-month${focusStyle === "smooth" ? " is-focus-smooth" : focusStyle === "mosaic" ? " is-focus-mosaic" : ""}`}
+              data-focus-edge={focusStyle === "smooth" ? focusEdgeMode : undefined}
             >
               <div
                 ref={monthWeekdaysClipRef}
@@ -1364,11 +1454,31 @@ export function CalendarView({
                 }}
               >
                 <div ref={monthWeekdaysRef} className="cal-month-weekdays">
+                  {adjacentWings && (
+                    <div className="cal-adjacent-weekdays is-prev" aria-hidden="true">
+                      <span className="cal-adjacent-month-tag is-prev">
+                        <span>{adjacentWings.prev.label}</span>
+                        <span className="cal-adjacent-month-dot" />
+                      </span>
+                      <div className="cal-weekday-cell">{weekdayShort[5]}</div>
+                      <div className="cal-weekday-cell">{weekdayShort[6]}</div>
+                    </div>
+                  )}
                   {weekdayShort.map((label, idx) => (
                     <div key={idx} className="cal-weekday-cell">
                       {label}
                     </div>
                   ))}
+                  {adjacentWings && (
+                    <div className="cal-adjacent-weekdays is-next" aria-hidden="true">
+                      <span className="cal-adjacent-month-tag is-next">
+                        <span className="cal-adjacent-month-dot" />
+                        <span>{`${l.t("下月短标")}·${adjacentWings.next.label}`}</span>
+                      </span>
+                      <div className="cal-weekday-cell">{weekdayShort[0]}</div>
+                      <div className="cal-weekday-cell">{weekdayShort[1]}</div>
+                    </div>
+                  )}
                 </div>
               </div>
               <div
@@ -1688,6 +1798,50 @@ export function CalendarView({
                     </div>
                   );
                 })}
+                  {adjacentWings && (
+                    <>
+                      <div
+                        className="cal-adjacent-month-wing is-prev"
+                        aria-label={l.t("上月")}
+                        title={`${l.t("上月")} · ${adjacentWings.prev.label}`}
+                        style={{ gridTemplateRows: `repeat(${Math.max(1, monthWeeks.length)}, minmax(0, 1fr))` }}
+                        onClick={() => stepNavigation(-1)}
+                      >
+                        {adjacentWings.prev.cells.map((dayIso) => {
+                          const d = parseIsoDate(dayIso);
+                          const inAdjMonth = d ? d.getMonth() === adjacentWings.prev.targetMonth : false;
+                          return (
+                            <div
+                              key={`prev-${dayIso}`}
+                              className={`cal-adjacent-day-cell${inAdjMonth ? "" : " is-outside"}`}
+                            >
+                              <span className="cal-adjacent-day-num">{d ? d.getDate() : ""}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div
+                        className="cal-adjacent-month-wing is-next"
+                        aria-label={l.t("下月")}
+                        title={`${l.t("下月")} · ${adjacentWings.next.label}`}
+                        style={{ gridTemplateRows: `repeat(${Math.max(1, monthWeeks.length)}, minmax(0, 1fr))` }}
+                        onClick={() => stepNavigation(1)}
+                      >
+                        {adjacentWings.next.cells.map((dayIso) => {
+                          const d = parseIsoDate(dayIso);
+                          const inAdjMonth = d ? d.getMonth() === adjacentWings.next.targetMonth : false;
+                          return (
+                            <div
+                              key={`next-${dayIso}`}
+                              className={`cal-adjacent-day-cell${inAdjMonth ? "" : " is-outside"}`}
+                            >
+                              <span className="cal-adjacent-day-num">{d ? d.getDate() : ""}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
                 <div ref={smoothBlurMaskRef} className="cal-smooth-blur-mask" aria-hidden="true" />
                 <div ref={roiFrameRef} className="cal-roi-frame" aria-hidden="true" />

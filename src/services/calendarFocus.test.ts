@@ -79,6 +79,13 @@ describe("calendarFocus", () => {
     expect(expanded.frameHeightPct).toBeGreaterThan(center.frameHeightPct);
     expect(expanded.frameLeftPct).toBeGreaterThanOrEqual(1.5);
     expect(expanded.frameTopPct + expanded.frameHeightPct).toBeLessThanOrEqual(98.5);
+
+    const paddedLeft = computeSmoothLensState(0, 0, 5, 1.42, 1.38, 1, 0.18, 0.08);
+    const paddedRight = computeSmoothLensState(1, 1, 5, 1.42, 1.38, 1, 0.18, 0.08);
+    expect(paddedLeft.txCanvasPct).toBeCloseTo((0.18 / 1.42) * 100, 4);
+    expect(paddedLeft.tyCanvasPct).toBeCloseTo((0.08 / 1.38) * 100, 4);
+    expect(paddedRight.txCanvasPct).toBeCloseTo(((1 - 1.42 - 0.18) / 1.42) * 100, 4);
+    expect(paddedRight.tyCanvasPct).toBeCloseTo(((1 - 1.38 - 0.08) / 1.38) * 100, 4);
   });
 
   it("computes corner gravity 3D tilt and specular coordinates with clamping", () => {

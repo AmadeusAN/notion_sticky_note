@@ -105,14 +105,18 @@ export function computeSmoothLensState(
   zoomX = 1.42,
   zoomY = 1.38,
   roiScale = 1,
+  overscanX = 0,
+  overscanY = 0,
 ): SmoothLensState {
   const x = clamp(vpX, 0, 1);
   const y = clamp(vpY, 0, 1);
   const rows = Math.max(1, rowCount);
   const scale = clamp(roiScale, 0.65, 1.45);
+  const padX = clamp(overscanX, 0, 0.35);
+  const padY = clamp(overscanY, 0, 0.25);
 
-  const dxView = (1 - zoomX) * x;
-  const dyView = (1 - zoomY) * y;
+  const dxView = padX + (1 - zoomX - padX * 2) * x;
+  const dyView = padY + (1 - zoomY - padY * 2) * y;
   const txCanvasPct = (dxView / zoomX) * 100 || 0;
   const tyCanvasPct = (dyView / zoomY) * 100 || 0;
 

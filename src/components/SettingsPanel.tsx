@@ -22,7 +22,7 @@ import {
   presetIconDataUrl,
   resolveAppIconDataUrl,
 } from "../services/appIcons";
-import type { CalendarFocusStyle, CalendarHoverBackdrop, GallerySource } from "../types";
+import type { CalendarFocusEdgeMode, CalendarFocusStyle, CalendarHoverBackdrop, GallerySource } from "../types";
 import { LanguageSettings } from "./LanguageSettings";
 import { AutostartSettings } from "./AutostartSettings";
 
@@ -154,6 +154,8 @@ export function SettingsPanel({ onClose }: Props) {
   const setCalendarFocusStyle = useModeStore((s) => s.setCalendarFocusStyle);
   const calendarFocusSize = useModeStore((s) => s.calendarFocusSize);
   const setCalendarFocusSize = useModeStore((s) => s.setCalendarFocusSize);
+  const calendarFocusEdgeMode = useModeStore((s) => s.calendarFocusEdgeMode);
+  const setCalendarFocusEdgeMode = useModeStore((s) => s.setCalendarFocusEdgeMode);
   const calendarHoverScale = useModeStore((s) => s.calendarHoverScale);
   const setCalendarHoverScale = useModeStore((s) => s.setCalendarHoverScale);
   const calendarHoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
@@ -603,6 +605,34 @@ export function SettingsPanel({ onClose }: Props) {
                     <p className="hint" style={{ marginTop: 6 }}>
                       {l.t("调整聚焦高亮窗口与清晰视野范围，在丝滑透镜与动态拼花下均生效。")}
                     </p>
+                </div>
+
+                <div className="field">
+                  <label>{l.t("边缘扩展方式")}</label>
+                  <div className="cal-segmented" role="group" aria-label={l.t("边缘扩展方式")} style={{ alignSelf: "flex-start" }}>
+                    {(
+                      [
+                        ["adjacent", "相邻月拼接"],
+                        ["padding", "柔光留白"],
+                      ] as const satisfies readonly [CalendarFocusEdgeMode, "相邻月拼接" | "柔光留白"][]
+                    ).map(([value, labelKey]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        disabled={calendarFocusStyle !== "smooth"}
+                        className={calendarFocusEdgeMode === value ? "active" : ""}
+                        aria-pressed={calendarFocusEdgeMode === value}
+                        onClick={() => setCalendarFocusEdgeMode(value)}
+                      >
+                        {l.t(labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="hint" style={{ marginTop: 6 }}>
+                    {calendarFocusEdgeMode === "adjacent"
+                      ? l.t("丝滑透镜开启时，左右拼接上/下月淡化日历并以红虚线分隔，为边缘日期留出居中悬浮空间。")
+                      : l.t("丝滑透镜开启时，在日历四周留出柔和缓冲空白，让边缘日期悬浮卡片居中展开而不挤压邻列。")}
+                  </p>
                 </div>
 
                 <div className="field">

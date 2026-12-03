@@ -580,7 +580,15 @@ const english = {
   "蓝色": "Blue",
   "紫色": "Purple",
   "粉色": "Pink",
-  "红色": "Red"
+  "红色": "Red",
+  "边缘扩展方式": "Edge extension",
+  "相邻月拼接": "Adjacent months",
+  "柔光留白": "Soft padding",
+  "丝滑透镜开启时，左右拼接上/下月淡化日历并以红虚线分隔，为边缘日期留出居中悬浮空间。": "When Smooth Lens is on, renders faded prev/next month edges with a red dashed divider so edge days hover centered.",
+  "丝滑透镜开启时，在日历四周留出柔和缓冲空白，让边缘日期悬浮卡片居中展开而不挤压邻列。": "When Smooth Lens is on, adds soft overscan padding around the calendar so edge hover cards expand centered.",
+  "上月": "Prev month",
+  "下月": "Next month",
+  "下月短标": "Next"
 } as const;
 export type MessageKey = keyof typeof english;
 const chinese: Partial<Record<MessageKey, string>> = {
@@ -598,6 +606,7 @@ const chinese: Partial<Record<MessageKey, string>> = {
   "Notion Integration Token": "Notion 集成令牌",
   "Database ID": "数据库 ID",
   "32-char database id": "32 位数据库 ID",
+  "下月短标": "下月",
   "同步拉取：日期覆盖今天的任务。勾选时会写 checkbox（默认 done?），并连带更新 Status（默认 Done / Not started），对齐 Notion Button 自动化。": "同步今天开始的任务，以及近 60 天内开始、未完成且日期范围覆盖今天的任务。勾选会回写 Checkbox（默认 done?）和可选 Status（默认 Done / Not started）。测试连接仅验证数据库访问。"
 };
 export type MessageParams = Readonly<Record<string, string | number>>;

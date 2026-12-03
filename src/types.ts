@@ -60,6 +60,7 @@ export interface TaskView {
 export type GroupKind = "notion" | "local" | "archive";
 export type WindowMode = "workspace" | "sticky";
 export type CalendarFocusStyle = "smooth" | "mosaic" | "off";
+export type CalendarFocusEdgeMode = "adjacent" | "padding";
 export type CalendarHoverBackdrop = "gallery" | "sky" | "peach" | "classic";
 export type GallerySource = "local" | "wallhaven" | "pinterest" | "unsplash";
 
