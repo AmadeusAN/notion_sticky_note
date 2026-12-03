@@ -30,8 +30,10 @@ export function BoardView({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
-  const rank = (kind: string) => (kind === "notion" ? 0 : kind === "archive" ? 2 : 1);
-  const orderedGroups = [...groups].sort((a, b) => rank(a.kind) - rank(b.kind) || a.position - b.position);
+  const rank = (kind: string) => (kind === "notion" ? 0 : 1);
+  const orderedGroups = groups
+    .filter((g) => g.kind !== "archive")
+    .sort((a, b) => rank(a.kind) - rank(b.kind) || a.position - b.position);
 
   return (
     <div className="board-scroll">

@@ -1,7 +1,8 @@
 use crate::models::{
-    format_task_date_summary, normalize_notion_id, AppearanceSettings, AppSettings, Group, NotionConfig,
-    NotionWriteMapping, PendingOp, SaveNotionConfigResult, Task, TaskImportResult, TaskScheduleInput,
-    TaskUpdateInput, TaskView, ARCHIVE_GROUP_ID, NOTION_GROUP_ID,
+    format_task_date_summary, is_valid_group_color, normalize_group_color, normalize_notion_id,
+    AppearanceSettings, AppSettings, Group, NotionConfig, NotionWriteMapping, PendingOp,
+    SaveNotionConfigResult, Task, TaskImportResult, TaskScheduleInput, TaskUpdateInput, TaskView,
+    ARCHIVE_GROUP_ID, NOTION_GROUP_ID,
 };
 use crate::monitors::{self, MonitorLayout};
 use crate::window_state::{DockEdge, DockPhase, WindowMode, WindowRestore, WindowStateV2, WorkspaceGeometry};
@@ -76,10 +77,10 @@ impl Database {
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         let version: u32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|e| e.to_string())?;
-        if version == 4 {
+        if version == 6 {
             return Ok(());
         }
-        if version > 4 {
+        if version > 6 {
             return Err(crate::language::text("This database was created by a newer version of Sticky Note.", "数据库版本高于当前应用支持的版本").into());
         }
         if version == 0 {
@@ -114,7 +115,8 @@ impl Database {
                     name TEXT NOT NULL,
                     kind TEXT NOT NULL DEFAULT 'local',
                     position INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL
+                    created_at INTEGER NOT NULL,
+                    color TEXT NOT NULL DEFAULT 'default'
                  );
                  CREATE TABLE IF NOT EXISTS pending_ops (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,11 +145,6 @@ impl Database {
                  VALUES(?1, '来自 Notion', 'notion', 0, ?2)",
                 params![NOTION_GROUP_ID, now],
             ).map_err(|e| e.to_string())?;
-            tx.execute(
-                "INSERT OR IGNORE INTO groups(id, name, kind, position, created_at)
-                 VALUES(?1, 'Archive', 'archive', 0, ?2)",
-                params![ARCHIVE_GROUP_ID, now],
-            ).map_err(|e| e.to_string())?;
             let interrupted_local: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM tasks WHERE notion_id IS NULL AND group_id = ?1)",
                 params![NOTION_GROUP_ID], |row| row.get(0),
@@ -165,7 +162,6 @@ impl Database {
                 ).map_err(|e| e.to_string())?;
             }
             Self::migrate_pending(&tx)?;
-            Self::archive_completed_local_tasks(&tx)?;
             tx.execute_batch("DROP TABLE IF EXISTS sync_log;")
                 .map_err(|e| e.to_string())?;
         }
@@ -214,6 +210,26 @@ impl Database {
                     .map_err(|e| e.to_string())?;
             }
             tx.execute_batch("PRAGMA user_version = 4;")
+                .map_err(|e| e.to_string())?;
+        }
+        if version < 6 {
+            let has_color: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('groups') WHERE name = 'color')",
+                [],
+                |row| row.get(0),
+            ).map_err(|e| e.to_string())?;
+            if !has_color {
+                tx.execute_batch("ALTER TABLE groups ADD COLUMN color TEXT NOT NULL DEFAULT 'default'")
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        if version < 5 {
+            Self::migrate_archive_tasks_to_local_on(&tx)?;
+            tx.execute_batch("PRAGMA user_version = 5;")
+                .map_err(|e| e.to_string())?;
+        }
+        if version < 6 {
+            tx.execute_batch("PRAGMA user_version = 6;")
                 .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())
@@ -332,13 +348,64 @@ impl Database {
         Ok(())
     }
 
-    fn archive_completed_local_tasks(conn: &Connection) -> Result<(), String> {
+    fn migrate_archive_tasks_to_local_on(conn: &Connection) -> Result<(), String> {
+        let archived: Vec<(String, Option<String>)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, archive_source_group_id FROM tasks WHERE group_id = ?1")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![ARCHIVE_GROUP_ID], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+        if !archived.is_empty() {
+            let mut fallback_group: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM groups WHERE kind = 'local' ORDER BY position ASC, created_at ASC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+
+            for (task_id, source_group) in archived {
+                let valid_source = match source_group {
+                    Some(src) => {
+                        let exists: bool = conn
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM groups WHERE id = ?1 AND kind = 'local')",
+                                params![src],
+                                |row| row.get(0),
+                            )
+                            .map_err(|e| e.to_string())?;
+                        if exists { Some(src) } else { None }
+                    }
+                    None => None,
+                };
+                let target_group = match valid_source {
+                    Some(src) => src,
+                    None => {
+                        if let Some(ref existing) = fallback_group {
+                            existing.clone()
+                        } else {
+                            let created = Self::insert_group(conn, crate::language::text("To-do", "待办"))?;
+                            fallback_group = Some(created.id.clone());
+                            created.id
+                        }
+                    }
+                };
+                conn.execute(
+                    "UPDATE tasks SET group_id = ?1, archive_source_group_id = NULL WHERE id = ?2",
+                    params![target_group, task_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
         conn.execute(
-            "UPDATE tasks SET archive_source_group_id = group_id, group_id = ?1
-             WHERE completed <> 0 AND notion_id IS NULL
-             AND group_id IN (SELECT id FROM groups WHERE kind = 'local')",
+            "DELETE FROM groups WHERE id = ?1 OR kind = 'archive'",
             params![ARCHIVE_GROUP_ID],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -988,7 +1055,11 @@ impl Database {
         items: &[(Task, Option<String>)],
         expected_config_version: u64,
     ) -> Result<bool, String> {
-        self.merge_notion_items_with_groups(items, expected_config_version, true)
+        let with_colors: Vec<(Task, Option<(String, Option<String>)>)> = items
+            .iter()
+            .map(|(task, tag)| (task.clone(), tag.clone().map(|name| (name, None))))
+            .collect();
+        self.merge_notion_items_with_groups(&with_colors, expected_config_version, true)
     }
 
     pub fn merge_notion_incremental_with_groups(
@@ -996,12 +1067,32 @@ impl Database {
         items: &[(Task, Option<String>)],
         expected_config_version: u64,
     ) -> Result<bool, String> {
+        let with_colors: Vec<(Task, Option<(String, Option<String>)>)> = items
+            .iter()
+            .map(|(task, tag)| (task.clone(), tag.clone().map(|name| (name, None))))
+            .collect();
+        self.merge_notion_items_with_groups(&with_colors, expected_config_version, false)
+    }
+
+    pub fn merge_notion_snapshot_with_group_colors(
+        &self,
+        items: &[(Task, Option<(String, Option<String>)>)],
+        expected_config_version: u64,
+    ) -> Result<bool, String> {
+        self.merge_notion_items_with_groups(items, expected_config_version, true)
+    }
+
+    pub fn merge_notion_incremental_with_group_colors(
+        &self,
+        items: &[(Task, Option<(String, Option<String>)>)],
+        expected_config_version: u64,
+    ) -> Result<bool, String> {
         self.merge_notion_items_with_groups(items, expected_config_version, false)
     }
 
     fn merge_notion_items_with_groups(
         &self,
-        items: &[(Task, Option<String>)],
+        items: &[(Task, Option<(String, Option<String>)>)],
         expected_config_version: u64,
         prune_missing: bool,
     ) -> Result<bool, String> {
@@ -1064,16 +1155,32 @@ impl Database {
             if dirty_ids.contains(id) {
                 continue;
             }
-            let target_group_id = match group_tag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(name) => {
-                    let existing_gid = local_groups
+            let target_group_id = match group_tag
+                .as_ref()
+                .and_then(|(raw_name, raw_color)| {
+                    let trimmed = raw_name.trim();
+                    (!trimmed.is_empty()).then(|| (trimmed, raw_color.as_deref()))
+                }) {
+                Some((name, raw_color)) => {
+                    let pulled_color = normalize_group_color(raw_color);
+                    let existing_idx = local_groups
                         .iter()
-                        .find(|g| g.name.trim().eq_ignore_ascii_case(name))
-                        .map(|g| g.id.clone());
-                    match existing_gid {
-                        Some(gid) => gid,
+                        .position(|g| g.name.trim().eq_ignore_ascii_case(name));
+                    match existing_idx {
+                        Some(idx) => {
+                            if local_groups[idx].color == "default" && pulled_color != "default" {
+                                tx.execute(
+                                    "UPDATE groups SET color = ?1 WHERE id = ?2",
+                                    params![pulled_color, local_groups[idx].id],
+                                )
+                                .map_err(|e| e.to_string())?;
+                                local_groups[idx].color = pulled_color;
+                                changed = true;
+                            }
+                            local_groups[idx].id.clone()
+                        }
                         None => {
-                            let created = Self::insert_group(&tx, name)?;
+                            let created = Self::insert_group_with_color(&tx, name, &pulled_color)?;
                             changed = true;
                             let gid = created.id.clone();
                             local_groups.push(created);
@@ -1230,49 +1337,24 @@ impl Database {
                 ).map_err(|e| e.to_string())?;
             }
             Self::bump_version(&tx, "pending_version")?;
-        } else if task.group_id == ARCHIVE_GROUP_ID {
-            let source: Option<String> = tx.query_row(
-                "SELECT archive_source_group_id FROM tasks WHERE id = ?1",
-                params![id], |row| row.get(0),
-            ).map_err(|e| e.to_string())?;
-            let source = source.ok_or_else(|| crate::language::text("The original task group could not be found.", "找不到任务的原分组").to_string())?;
-            let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM groups WHERE id = ?1 AND kind = 'local')",
-                params![source], |row| row.get(0),
-            ).map_err(|e| e.to_string())?;
-            if !exists {
-                return Err(crate::language::text("The original group was deleted. The task cannot be restored and remains in Archive.", "原分组已删除，无法取消完成；任务仍保留在 Archive 中").into());
-            }
-            let config = Self::notion_config_on(&tx)?;
-            let mark_dirty = task.start_date.is_some() && config.is_configured() && config.sync_local_to_notion;
-            tx.execute(
-                "UPDATE tasks SET completed = 0, group_id = ?1, archive_source_group_id = NULL,
-                 updated_time = ?2, notion_sync_dirty = CASE WHEN ?3 != 0 THEN 1 ELSE notion_sync_dirty END
-                 WHERE id = ?4",
-                params![source, task.updated_time, i64::from(mark_dirty), id],
-            ).map_err(|e| e.to_string())?;
-            task.completed = false;
-            task.group_id = source;
-            if mark_dirty {
-                task.sync_status = "pending".into();
-            }
         } else {
             let local: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM groups WHERE id = ?1 AND kind = 'local')",
                 params![task.group_id], |row| row.get(0),
             ).map_err(|e| e.to_string())?;
-            if !local { return Err(crate::language::text("The task group is missing or does not support archiving.", "任务分组不存在或不支持归档").into()); }
+            if !local {
+                return Err(crate::language::text("The task group could not be found.", "找不到任务所属分组").into());
+            }
+            let next_completed = !task.completed;
             let config = Self::notion_config_on(&tx)?;
             let mark_dirty = task.start_date.is_some() && config.is_configured() && config.sync_local_to_notion;
             tx.execute(
-                "UPDATE tasks SET completed = 1, archive_source_group_id = group_id,
-                 group_id = ?1, updated_time = ?2,
-                 notion_sync_dirty = CASE WHEN ?3 != 0 THEN 1 ELSE notion_sync_dirty END
+                "UPDATE tasks SET completed = ?1, archive_source_group_id = NULL,
+                 updated_time = ?2, notion_sync_dirty = CASE WHEN ?3 != 0 THEN 1 ELSE notion_sync_dirty END
                  WHERE id = ?4",
-                params![ARCHIVE_GROUP_ID, task.updated_time, i64::from(mark_dirty), id],
+                params![next_completed, task.updated_time, i64::from(mark_dirty), id],
             ).map_err(|e| e.to_string())?;
-            task.completed = true;
-            task.group_id = ARCHIVE_GROUP_ID.into();
+            task.completed = next_completed;
             if mark_dirty {
                 task.sync_status = "pending".into();
             }
@@ -1314,7 +1396,7 @@ impl Database {
     fn groups_on(conn: &Connection) -> Result<Vec<Group>, String> {
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, kind, position, created_at FROM groups
+                "SELECT id, name, kind, position, created_at, color FROM groups
                  ORDER BY CASE kind WHEN 'notion' THEN 0 WHEN 'archive' THEN 2 ELSE 1 END, position ASC, created_at ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -1326,6 +1408,7 @@ impl Database {
                     kind: row.get(2)?,
                     position: row.get(3)?,
                     created_at: row.get(4)?,
+                    color: normalize_group_color(row.get::<_, Option<String>>(5)?.as_deref()),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1342,6 +1425,10 @@ impl Database {
     }
 
     fn insert_group(conn: &Connection, name: &str) -> Result<Group, String> {
+        Self::insert_group_with_color(conn, name, "default")
+    }
+
+    fn insert_group_with_color(conn: &Connection, name: &str, color: &str) -> Result<Group, String> {
         let name = name.trim();
         if name.is_empty() {
             return Err(crate::language::text("Enter a group name.", "分组名称不能为空").into());
@@ -1349,6 +1436,7 @@ impl Database {
         if name.chars().count() > 24 {
             return Err(crate::language::text("The group name is too long (24 characters maximum).", "分组名称过长（最多 24 字）").into());
         }
+        let normalized_color = normalize_group_color(Some(color));
         let position: i64 = conn
             .query_row(
                 "SELECT COALESCE(MAX(position), 0) + 1 FROM groups WHERE kind = 'local'",
@@ -1359,8 +1447,8 @@ impl Database {
         let now = chrono::Utc::now().timestamp_millis();
         let id = format!("g-{}", Self::nanos());
         conn.execute(
-            "INSERT INTO groups(id, name, kind, position, created_at) VALUES(?1, ?2, 'local', ?3, ?4)",
-            params![id, name, position, now],
+            "INSERT INTO groups(id, name, kind, position, created_at, color) VALUES(?1, ?2, 'local', ?3, ?4, ?5)",
+            params![id, name, position, now, normalized_color],
         )
         .map_err(|e| e.to_string())?;
         Ok(Group {
@@ -1369,6 +1457,38 @@ impl Database {
             kind: "local".into(),
             position,
             created_at: now,
+            color: normalized_color,
+        })
+    }
+
+    pub fn set_group_color(&self, id: &str, color: &str) -> Result<Group, String> {
+        if !is_valid_group_color(color) {
+            return Err(crate::language::text("Unsupported group color.", "不支持的分组颜色").into());
+        }
+        let normalized = normalize_group_color(Some(color));
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        let existing: Option<(String, String, String, i64, i64)> = tx
+            .query_row(
+                "SELECT id, name, kind, position, created_at FROM groups WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some((gid, name, kind, position, created_at)) = existing else {
+            return Err(crate::language::text("The group no longer exists.", "分组不存在").into());
+        };
+        tx.execute("UPDATE groups SET color = ?1 WHERE id = ?2", params![normalized, gid])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(Group {
+            id: gid,
+            name,
+            kind,
+            position,
+            created_at,
+            color: normalized,
         })
     }
 
@@ -1417,9 +1537,9 @@ impl Database {
         }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-        let existing: Option<(String, String, String, i64, i64)> = tx
+        let existing: Option<(String, String, String, i64, i64, Option<String>)> = tx
             .query_row(
-                "SELECT id, name, kind, position, created_at FROM groups WHERE id = ?1",
+                "SELECT id, name, kind, position, created_at, color FROM groups WHERE id = ?1",
                 params![id],
                 |row| {
                     Ok((
@@ -1428,14 +1548,16 @@ impl Database {
                         row.get(2)?,
                         row.get(3)?,
                         row.get(4)?,
+                        row.get(5)?,
                     ))
                 },
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        let Some((gid, old_name, kind, position, created_at)) = existing else {
+        let Some((gid, old_name, kind, position, created_at, raw_color)) = existing else {
             return Err(crate::language::text("The group no longer exists.", "分组不存在").into());
         };
+        let color = normalize_group_color(raw_color.as_deref());
         if kind != "local" {
             return Err(crate::language::text(
                 "Only custom local groups can be renamed.",
@@ -1451,6 +1573,7 @@ impl Database {
                     kind,
                     position,
                     created_at,
+                    color,
                 },
                 false,
             ));
@@ -1503,6 +1626,7 @@ impl Database {
                 kind,
                 position,
                 created_at,
+                color,
             },
             marked > 0,
         ))
@@ -1633,7 +1757,7 @@ impl Database {
         let group = match (group_id, new_group_name) {
             (Some(id), None) => {
                 let group = tx.query_row(
-                    "SELECT id, name, kind, position, created_at FROM groups WHERE id = ?1",
+                    "SELECT id, name, kind, position, created_at, color FROM groups WHERE id = ?1",
                     params![id],
                     |row| Ok(Group {
                         id: row.get(0)?,
@@ -1641,6 +1765,7 @@ impl Database {
                         kind: row.get(2)?,
                         position: row.get(3)?,
                         created_at: row.get(4)?,
+                        color: normalize_group_color(row.get::<_, Option<String>>(5)?.as_deref()),
                     }),
                 ).optional().map_err(|e| e.to_string())?
                     .ok_or_else(|| crate::language::text("The group no longer exists.", "分组不存在").to_string())?;
@@ -1801,9 +1926,6 @@ impl Database {
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         let existing = Self::task_on(&tx, id)?
             .ok_or_else(|| crate::language::text("The task no longer exists.", "任务不存在").to_string())?;
-        if existing.group_id == ARCHIVE_GROUP_ID {
-            return Err(crate::language::text("Restore the archived task before editing it.", "请先取消归档再编辑任务").into());
-        }
 
         let next_title = match update.title {
             Some(title) => {
@@ -2084,7 +2206,6 @@ impl Database {
                 task.group_id = group.id.clone();
                 Self::upsert_task_on(&tx, &task, &task.id, task.notion_id.as_deref(), task.completed)?;
             }
-            Self::archive_completed_local_tasks(&tx)?;
         }
         Self::put_setting_on(&tx, "mocks_seeded", "1")?;
         tx.commit().map_err(|e| e.to_string())
@@ -2271,64 +2392,30 @@ mod tests {
     }
 
     #[test]
-    fn local_completion_archives_and_undo_restores_the_original_group() {
+    fn local_completion_toggles_in_place_without_moving_out_of_group() {
         let db = test_db();
         let group = db.create_group("工作").unwrap();
         let task = db.import_local_tasks(vec!["完成报告".into()], Some(&group.id), None).unwrap().tasks.remove(0);
-        let archived = db.toggle_task(&task.id).unwrap();
-        assert!(archived.completed);
-        assert_eq!(archived.group_id, ARCHIVE_GROUP_ID);
+        let completed = db.toggle_task(&task.id).unwrap();
+        assert!(completed.completed);
+        assert_eq!(completed.group_id, group.id);
         merge(&db, &[]);
-        assert_eq!(db.get_task(&task.id).unwrap().unwrap().group_id, ARCHIVE_GROUP_ID);
+        assert_eq!(db.get_task(&task.id).unwrap().unwrap().group_id, group.id);
         let restored = db.toggle_task(&task.id).unwrap();
         assert!(!restored.completed);
         assert_eq!(restored.group_id, group.id);
     }
 
     #[test]
-    fn clearing_archive_preserves_active_tasks_notion_tasks_and_fixed_groups() {
+    fn list_groups_excludes_archive_and_delete_group_removes_completed_tasks() {
         let db = test_db();
-        configure(&db);
-        let group = db.create_group("计划").unwrap();
-        let active = db.import_local_tasks(vec!["未完成".into()], Some(&group.id), None).unwrap().tasks.remove(0);
-        let archived = db.import_local_tasks(vec!["已完成".into()], Some(&group.id), None).unwrap().tasks.remove(0);
-        db.toggle_task(&archived.id).unwrap();
-        let mut remote = crate::models::mock_tasks().remove(0);
-        remote.notion_id = Some("notion-page".into());
-        merge(&db, &[remote.clone()]);
-        let completed_remote = db.toggle_task(&remote.id).unwrap();
-        assert!(completed_remote.completed);
-        assert_eq!(completed_remote.group_id, NOTION_GROUP_ID);
-        assert_eq!(db.clear_archive().unwrap(), vec![archived.id.clone()]);
-        assert!(db.get_task(&archived.id).unwrap().is_none());
-        assert_eq!(db.get_task(&active.id).unwrap().unwrap().group_id, group.id);
-        assert!(db.get_task(&remote.id).unwrap().unwrap().completed);
-        assert!(db.list_groups().unwrap().iter().any(|g| g.id == ARCHIVE_GROUP_ID && g.kind == "archive"));
-        assert!(db.clear_archive().unwrap().is_empty());
-    }
-
-    #[test]
-    fn deleting_source_group_keeps_archived_tasks_and_failed_undo_changes_nothing() {
-        let db = test_db();
-        let group = db.create_group("可删除的原分组").unwrap();
-        let task = db.import_local_tasks(vec!["保留归档".into()], Some(&group.id), None).unwrap().tasks.remove(0);
+        assert!(db.list_groups().unwrap().iter().all(|g| g.id != ARCHIVE_GROUP_ID && g.kind != "archive"));
+        let group = db.create_group("可删除分组").unwrap();
+        let task = db.import_local_tasks(vec!["完成项".into()], Some(&group.id), None).unwrap().tasks.remove(0);
         db.toggle_task(&task.id).unwrap();
+        assert!(db.get_task(&task.id).unwrap().unwrap().completed);
         db.delete_group(&group.id).unwrap();
-        assert!(db.toggle_task(&task.id).is_err());
-        let saved = db.get_task(&task.id).unwrap().unwrap();
-        assert!(saved.completed);
-        assert_eq!(saved.group_id, ARCHIVE_GROUP_ID);
-        db.delete_local_task(&task.id).unwrap();
         assert!(db.get_task(&task.id).unwrap().is_none());
-    }
-
-    #[test]
-    fn archive_is_pinned_and_cannot_receive_new_or_imported_tasks() {
-        let db = test_db();
-        assert!(db.delete_group(ARCHIVE_GROUP_ID).is_err());
-        assert!(db.import_local_tasks(vec!["不能导入".into()], Some(ARCHIVE_GROUP_ID), None).is_err());
-        assert!(db.list_tasks().unwrap().is_empty());
-        assert!(db.list_groups().unwrap().iter().any(|group| group.id == ARCHIVE_GROUP_ID));
     }
 
     #[test]
@@ -2495,7 +2582,7 @@ mod tests {
         let groups = db.list_groups().unwrap();
         let demo = groups.iter().find(|g| g.kind == "local").unwrap();
         assert_eq!(db.get_task("local-1").unwrap().unwrap().group_id, demo.id);
-        assert_eq!(db.get_task("legacy-done").unwrap().unwrap().group_id, ARCHIVE_GROUP_ID);
+        assert_eq!(db.get_task("legacy-done").unwrap().unwrap().group_id, demo.id);
         assert_eq!(db.get_task("remote-done").unwrap().unwrap().group_id, NOTION_GROUP_ID);
         let restored = db.toggle_task("legacy-done").unwrap();
         assert_eq!(restored.group_id, demo.id);
@@ -2513,9 +2600,9 @@ mod tests {
         let groups = db.list_groups().unwrap();
         let demo = groups.iter().find(|g| g.kind == "local").unwrap();
         let tasks = db.list_tasks().unwrap();
-        assert!(tasks.iter().any(|task| task.completed && task.group_id == ARCHIVE_GROUP_ID));
+        assert!(tasks.iter().any(|task| task.completed && task.group_id == demo.id));
         assert!(tasks.iter().any(|task| !task.completed && task.group_id == demo.id));
-        assert!(tasks.iter().all(|task| task.group_id == if task.completed { ARCHIVE_GROUP_ID } else { &demo.id }));
+        assert!(tasks.iter().all(|task| task.group_id == demo.id));
 
         // Flagged: a second run must not duplicate demo content
         db.seed_mocks_if_empty().unwrap();
@@ -2641,7 +2728,9 @@ mod tests {
         assert!(db.list_pending().unwrap().is_empty());
         let group = db.create_group("本地").unwrap();
         let task = db.import_local_tasks(vec!["本地照常归档".into()], Some(&group.id), None).unwrap().tasks.remove(0);
-        assert_eq!(db.toggle_task(&task.id).unwrap().group_id, ARCHIVE_GROUP_ID);
+        let toggled = db.toggle_task(&task.id).unwrap();
+        assert!(toggled.completed);
+        assert_eq!(toggled.group_id, group.id);
         config.database_id = fake_config().database_id;
         config.done_property.clear();
         config.title_property.clear();
@@ -2771,7 +2860,7 @@ mod tests {
         assert!(db.list_pending().unwrap().is_empty());
         assert!(db.get_task(&remote.id).unwrap().is_none());
         assert_eq!(db.get_task(&active.id).unwrap().unwrap().group_id, group.id);
-        assert_eq!(db.get_task(&archived.id).unwrap().unwrap().group_id, ARCHIVE_GROUP_ID);
+        assert_eq!(db.get_task(&archived.id).unwrap().unwrap().group_id, group.id);
         assert!(!db.merge_notion_snapshot(&[remote.clone()], stale_config_version).unwrap());
         assert!(db.get_task(&remote.id).unwrap().is_none());
     }
@@ -2908,7 +2997,7 @@ mod tests {
         assert_eq!(db.toggle_task("legitimate-done").unwrap().group_id, "user-group");
         assert_eq!(db.get_task("remote").unwrap().unwrap().group_id, NOTION_GROUP_ID);
         let conn = db.conn.lock().unwrap();
-        assert_eq!(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(), 4);
+        assert_eq!(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(), 6);
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'sync_log'", [],
             |row| row.get::<_, i64>(0)).unwrap(), 0);
     }
@@ -2921,7 +3010,7 @@ mod tests {
              VALUES('unfinished-migration', NULL, '应保持原状', 1, 1, 'notion');
              INSERT INTO pending_ops(task_id, completed, created_at) VALUES('missing', 1, 1);
              CREATE TEMP TRIGGER reject_archive_migration BEFORE UPDATE OF group_id ON tasks
-             WHEN NEW.group_id = 'archive'
+             WHEN NEW.group_id = 'demo-migrated'
              BEGIN SELECT RAISE(ABORT, 'migration conversion failure'); END;",
         ).unwrap();
         assert!(db.migrate().is_err());
@@ -2944,7 +3033,7 @@ mod tests {
             conn.execute_batch("DROP TRIGGER reject_archive_migration;").unwrap();
         }
         db.migrate().unwrap();
-        assert_eq!(db.get_task("unfinished-migration").unwrap().unwrap().group_id, ARCHIVE_GROUP_ID);
+        assert_eq!(db.get_task("unfinished-migration").unwrap().unwrap().group_id, "demo-migrated");
         assert_eq!(db.pending_summary().unwrap(), (1, 1, 1));
     }
 
@@ -2962,7 +3051,6 @@ mod tests {
         db.conn.lock().unwrap().execute_batch("DROP TRIGGER reject_seed;").unwrap();
         db.seed_mocks_if_empty().unwrap();
         assert_eq!(db.get_setting("mocks_seeded").unwrap().as_deref(), Some("1"));
-        db.clear_archive().unwrap();
         for group in db.list_groups().unwrap().into_iter().filter(|group| group.kind == "local") {
             db.delete_group(&group.id).unwrap();
         }
@@ -3044,7 +3132,6 @@ mod tests {
         assert_eq!(summary, (3, 3, 1));
         db.delete_local_task("delete-local").unwrap();
         db.delete_group("user-group").unwrap();
-        assert_eq!(db.clear_archive().unwrap(), vec!["clear-archive"]);
         assert!(db.list_tasks().unwrap().is_empty());
         assert_eq!(db.pending_summary().unwrap(), summary);
         assert!(db.list_pending().unwrap().iter().all(|op| op.page_id.is_none()));
@@ -3274,9 +3361,9 @@ mod tests {
 
         let reordered = db.reorder_groups(vec![c.id.clone(), a.id.clone(), b.id.clone()]).unwrap();
         let ids: Vec<_> = reordered.iter().map(|g| g.id.as_str()).collect();
-        assert_eq!(ids, vec![NOTION_GROUP_ID, c.id.as_str(), a.id.as_str(), b.id.as_str(), ARCHIVE_GROUP_ID]);
+        assert_eq!(ids, vec![NOTION_GROUP_ID, c.id.as_str(), a.id.as_str(), b.id.as_str()]);
         let reloaded: Vec<_> = db.list_groups().unwrap().into_iter().map(|g| g.id).collect();
-        assert_eq!(reloaded, vec![NOTION_GROUP_ID, &c.id, &a.id, &b.id, ARCHIVE_GROUP_ID]);
+        assert_eq!(reloaded, vec![NOTION_GROUP_ID, &c.id, &a.id, &b.id]);
     }
 
     #[test]
@@ -3290,7 +3377,6 @@ mod tests {
         let ids: Vec<_> = imported.iter().map(|t| t.id.clone()).collect();
 
         assert!(db.reorder_tasks(NOTION_GROUP_ID, vec![]).is_err());
-        assert!(db.reorder_tasks(ARCHIVE_GROUP_ID, vec![]).is_err());
         assert!(db.reorder_tasks(&g.id, vec![ids[0].clone(), ids[1].clone()]).is_err());
         assert!(db.reorder_tasks(&g.id, vec![ids[0].clone(), ids[0].clone(), ids[2].clone()]).is_err());
 
@@ -3372,11 +3458,11 @@ mod tests {
 
         assert_eq!(
             db.conn.lock().unwrap().query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(),
-            4
+            6
         );
         let view = db.task_view().unwrap();
         let group_ids: Vec<_> = view.groups.iter().map(|g| g.id.as_str()).collect();
-        assert_eq!(group_ids, vec![NOTION_GROUP_ID, "g1", "g2", ARCHIVE_GROUP_ID]);
+        assert_eq!(group_ids, vec![NOTION_GROUP_ID, "g1", "g2"]);
         let g1_tasks: Vec<_> = view.tasks.iter().filter(|t| t.group_id == "g1").collect();
         assert_eq!(g1_tasks.len(), 2);
         assert!(g1_tasks.iter().all(|t| t.position == 0));
@@ -3391,10 +3477,10 @@ mod tests {
 
         let reordered_groups = db.reorder_groups(vec!["g2".into(), "g1".into()]).unwrap();
         let reordered_group_ids: Vec<_> = reordered_groups.iter().map(|g| g.id.as_str()).collect();
-        assert_eq!(reordered_group_ids, vec![NOTION_GROUP_ID, "g2", "g1", ARCHIVE_GROUP_ID]);
+        assert_eq!(reordered_group_ids, vec![NOTION_GROUP_ID, "g2", "g1"]);
 
-        // Newer schema versions (e.g. v5) must be rejected cleanly.
-        db.conn.lock().unwrap().execute_batch("PRAGMA user_version = 5;").unwrap();
+        // Newer schema versions (e.g. v7) must be rejected cleanly.
+        db.conn.lock().unwrap().execute_batch("PRAGMA user_version = 7;").unwrap();
         assert!(db.migrate().is_err());
     }
 
@@ -3450,7 +3536,7 @@ mod tests {
 
         assert_eq!(
             db.conn.lock().unwrap().query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(),
-            4
+            6
         );
         let single = db.get_task("single").unwrap().unwrap();
         assert_eq!(single.start_date.as_deref(), Some("2026-11-24"));
@@ -3677,5 +3763,107 @@ mod tests {
         let (_, effect) = db.save_notion_config_with_sync_effect(&cfg, false, None).unwrap();
         assert_eq!(effect, NotionConfigSyncEffect::FullReconfigure);
         assert_eq!(db.get_notion_last_pulled_at().unwrap(), None);
+    }
+
+    #[test]
+    fn migrates_v4_archived_tasks_back_to_source_and_fallback_groups() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (
+                id TEXT PRIMARY KEY,
+                notion_id TEXT,
+                title TEXT NOT NULL,
+                completed INTEGER NOT NULL DEFAULT 0,
+                progress TEXT,
+                remain TEXT,
+                date TEXT,
+                tags TEXT NOT NULL DEFAULT '[]',
+                updated_time INTEGER NOT NULL,
+                group_id TEXT NOT NULL DEFAULT 'notion',
+                archive_source_group_id TEXT,
+                position INTEGER NOT NULL DEFAULT 0,
+                start_date TEXT,
+                end_date TEXT,
+                start_time TEXT,
+                end_time TEXT,
+                reminder_at INTEGER,
+                reminded_at INTEGER,
+                notion_sync_dirty INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE groups (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'local',
+                position INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+             );
+             CREATE TABLE pending_ops (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                revision INTEGER NOT NULL,
+                task_id TEXT NOT NULL,
+                completed INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                database_id TEXT,
+                page_id TEXT,
+                mapping TEXT,
+                source_verified INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(database_id, page_id)
+             );
+             INSERT INTO groups(id, name, kind, position, created_at) VALUES
+                ('notion', '来自 Notion', 'notion', 0, 100),
+                ('work', 'Work', 'local', 1, 101),
+                ('archive', 'Archive', 'archive', 0, 102);
+             INSERT INTO tasks(id, notion_id, title, completed, updated_time, group_id, archive_source_group_id) VALUES
+                ('from-work', NULL, 'Restored to Work', 1, 200, 'archive', 'work'),
+                ('orphaned', NULL, 'Deleted source fallback', 1, 201, 'archive', 'deleted-group');
+             PRAGMA user_version = 4;",
+        ).unwrap();
+        let db = Database { conn: Mutex::new(conn) };
+        db.migrate().unwrap();
+
+        assert_eq!(
+            db.conn.lock().unwrap().query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(),
+            6
+        );
+        assert!(db.list_groups().unwrap().iter().all(|g| g.id != ARCHIVE_GROUP_ID && g.kind != "archive"));
+        let from_work = db.get_task("from-work").unwrap().unwrap();
+        assert_eq!(from_work.group_id, "work");
+        assert!(from_work.completed);
+        let orphaned = db.get_task("orphaned").unwrap().unwrap();
+        assert_eq!(orphaned.group_id, "work");
+        assert!(orphaned.completed);
+    }
+
+    #[test]
+    fn group_color_persists_valid_notion_palette_and_fills_default_from_notion_pull() {
+        let db = test_db();
+        let _cfg = configure(&db);
+        let work = db.create_group("Sprint").unwrap();
+        assert_eq!(work.color, "default");
+
+        let updated = db.set_group_color(&work.id, "red").unwrap();
+        assert_eq!(updated.color, "red");
+        assert!(db.set_group_color(&work.id, "neon").is_err());
+
+        // User-chosen color stays intact if Notion pulls a different color for the same group.
+        let version = db.notion_context().unwrap().1;
+        let t1 = remote_task("11111111-1111-1111-1111-111111111111");
+        let t2 = remote_task("22222222-2222-2222-2222-222222222222");
+        assert!(db
+            .merge_notion_snapshot_with_group_colors(
+                &[
+                    (t1, Some(("Sprint".into(), Some("blue".into())))),
+                    (t2, Some(("Reading".into(), Some("purple".into())))),
+                ],
+                version,
+            )
+            .unwrap());
+
+        let groups = db.list_groups().unwrap();
+        let sprint = groups.iter().find(|g| g.id == work.id).unwrap();
+        assert_eq!(sprint.color, "red");
+        let reading = groups.iter().find(|g| g.name == "Reading").unwrap();
+        assert_eq!(reading.color, "purple");
     }
 }

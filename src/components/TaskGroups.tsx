@@ -199,14 +199,15 @@ export const TaskGroups = memo(function TaskGroups({ onAddTasks, onConfirmGroup,
   const taskIndex = useMemo(() => indexTasks(tasks, previousIndex.current ?? new Map()), [tasks]);
   useEffect(() => { previousIndex.current = taskIndex; }, [taskIndex]);
   const orderedGroups = useMemo(() => {
-    const rank = (group: Group) => group.kind === "notion" ? 0 : group.kind === "archive" ? 2 : 1;
-    const filtered = filterGroupId ? groups.filter((g) => g.id === filterGroupId) : groups;
+    const rank = (group: Group) => (group.kind === "notion" ? 0 : 1);
+    const filtered = (filterGroupId ? groups.filter((g) => g.id === filterGroupId) : groups).filter(
+      (g) => g.kind !== "archive",
+    );
     return [...filtered].sort((a, b) => rank(a) - rank(b) || a.position - b.position);
   }, [groups, filterGroupId]);
 
   const notionGroups = useMemo(() => orderedGroups.filter((g) => g.kind === "notion"), [orderedGroups]);
   const localGroups = useMemo(() => orderedGroups.filter((g) => g.kind === "local"), [orderedGroups]);
-  const archiveGroups = useMemo(() => orderedGroups.filter((g) => g.kind === "archive"), [orderedGroups]);
 
   const localGroupIds = useMemo(() => localGroups.map((g) => g.id), [localGroups]);
   const canDragGroups = localGroups.length >= 2;
@@ -256,16 +257,6 @@ export const TaskGroups = memo(function TaskGroups({ onAddTasks, onConfirmGroup,
           ))}
         </div>
       )}
-      {archiveGroups.map((group) => (
-        <TaskGroup
-          key={group.id}
-          group={group}
-          tasks={taskIndex.get(group.id) ?? EMPTY_TASKS}
-          onAddTasks={onAddTasks}
-          onConfirmGroup={onConfirmGroup}
-          onConfirmTask={onConfirmTask}
-        />
-      ))}
     </>
   );
 });

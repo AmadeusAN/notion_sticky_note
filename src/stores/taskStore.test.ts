@@ -5,7 +5,7 @@ vi.mock("../services/tauriApi", () => ({
   apiClearArchive: vi.fn(), apiCreateGroup: vi.fn(), apiDeleteGroup: vi.fn(),
   apiDeleteTask: vi.fn(), apiForceSync: vi.fn(), apiGetSyncState: vi.fn(),
   apiGetTaskView: vi.fn(), apiImportTasks: vi.fn(), apiListenSyncState: vi.fn(),
-  apiRenameGroup: vi.fn(), apiReorderGroups: vi.fn(), apiReorderTasks: vi.fn(), apiToggleTask: vi.fn(), apiUpdateTask: vi.fn(),
+  apiRenameGroup: vi.fn(), apiReorderGroups: vi.fn(), apiReorderTasks: vi.fn(), apiSetGroupColor: vi.fn(), apiToggleTask: vi.fn(), apiUpdateTask: vi.fn(),
 }));
 import * as api from "../services/tauriApi";
 import { createTaskStore } from "./taskStore";
@@ -315,5 +315,16 @@ describe("authoritative sync state", () => {
     expect(store.getState().tasks[0].title).toBe("One");
     expect(store.getState().tasks[0].date).toBeNull();
     expect(store.getState().operationError?.message).toBe("保存失败");
+  });
+
+  it("optimistically updates a group color and rolls back on failure", async () => {
+    const pending = deferred<Group>();
+    vi.mocked(api.apiSetGroupColor).mockReturnValueOnce(pending.promise);
+    const save = store.getState().setGroupColor(group.id, "red");
+    expect(store.getState().groups.find((g) => g.id === group.id)?.color).toBe("red");
+    pending.reject(new Error("颜色保存失败"));
+    await expect(save).rejects.toThrow("颜色保存失败");
+    expect(store.getState().groups.find((g) => g.id === group.id)?.color).toBeUndefined();
+    expect(store.getState().operationError?.message).toBe("颜色保存失败");
   });
 });

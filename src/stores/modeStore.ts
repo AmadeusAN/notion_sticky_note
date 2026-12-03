@@ -36,6 +36,7 @@ const FOCUS_STYLE_KEY = "sticky_calendar_focus_style";
 const FOCUS_SIZE_KEY = "sticky_calendar_focus_size";
 const HOVER_SCALE_KEY = "sticky_calendar_hover_scale";
 const HOVER_BACKDROP_KEY = "sticky_calendar_hover_backdrop";
+const HOVER_CARD_ENABLED_KEY = "sticky_calendar_hover_card_enabled";
 const GALLERY_CONFIG_KEY = "sticky_gallery_config";
 const REMOTE_GALLERY_CACHE_KEY = "sticky_gallery_remote_cache";
 
@@ -124,6 +125,17 @@ function readSavedHoverBackdrop(): CalendarHoverBackdrop {
   return "gallery";
 }
 
+function readSavedHoverCardEnabled(): boolean {
+  try {
+    const raw = window.localStorage.getItem(HOVER_CARD_ENABLED_KEY);
+    if (raw === "false") return false;
+    if (raw === "true") return true;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return true;
+}
+
 function readSavedGalleryConfig(): GalleryFeedConfig {
   try {
     const raw = window.localStorage.getItem(GALLERY_CONFIG_KEY);
@@ -176,6 +188,14 @@ function writeSavedFocusSize(size: number): void {
 function writeSavedHoverScale(scale: number): void {
   try {
     window.localStorage.setItem(HOVER_SCALE_KEY, String(scale));
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
+function writeSavedHoverCardEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(HOVER_CARD_ENABLED_KEY, enabled ? "true" : "false");
   } catch {
     // Ignore storage unavailability.
   }
@@ -242,6 +262,7 @@ interface ModeState {
   calendarFocusSize: number;
   calendarHoverScale: number;
   calendarHoverBackdrop: CalendarHoverBackdrop;
+  calendarHoverCardEnabled: boolean;
   activeGalleryBackdropUrl: string | null;
   galleryConfig: GalleryFeedConfig;
   remoteGalleryCache: RemoteGalleryCache | null;
@@ -259,12 +280,14 @@ interface ModeState {
   setCalendarFocusSize: (size: number) => void;
   setCalendarHoverScale: (scale: number) => void;
   setCalendarHoverBackdrop: (backdrop: CalendarHoverBackdrop) => void;
+  setCalendarHoverCardEnabled: (enabled: boolean) => void;
   setActiveGalleryBackdropUrl: (url: string | null) => void;
   setActiveGalleryBackdropBlob: (blob: Blob | null) => void;
   setRemoteGalleryCache: (key: string, items: RemoteGalleryItem[], activeIndex?: number) => void;
   setRemoteGalleryActiveIndex: (activeIndex: number) => void;
   updateGalleryConfig: (patch: Partial<GalleryFeedConfig>) => void;
   toggleCalendarFocus: () => void;
+  toggleCalendarHoverCard: () => void;
   clearError: () => void;
 }
 
@@ -273,6 +296,7 @@ export function createModeStore() {
   const initialFocusSize = readSavedFocusSize();
   const initialHoverScale = readSavedHoverScale();
   const initialHoverBackdrop = readSavedHoverBackdrop();
+  const initialHoverCardEnabled = readSavedHoverCardEnabled();
   const initialGalleryConfig = readSavedGalleryConfig();
   const initialRemoteGalleryCache = readSavedRemoteGalleryCache();
   const initialActiveFocusStyle: "smooth" | "mosaic" =
@@ -304,6 +328,7 @@ export function createModeStore() {
     calendarFocusSize: initialFocusSize,
     calendarHoverScale: initialHoverScale,
     calendarHoverBackdrop: initialHoverBackdrop,
+    calendarHoverCardEnabled: initialHoverCardEnabled,
     activeGalleryBackdropUrl: null,
     galleryConfig: initialGalleryConfig,
     remoteGalleryCache: initialRemoteGalleryCache,
@@ -534,6 +559,11 @@ export function createModeStore() {
       set({ calendarHoverBackdrop: backdrop });
     },
 
+    setCalendarHoverCardEnabled: (enabled) => {
+      writeSavedHoverCardEnabled(enabled);
+      set({ calendarHoverCardEnabled: enabled });
+    },
+
     setActiveGalleryBackdropUrl: (url) => {
       if (url !== ownedGalleryBlobUrl) {
         revokeOwnedGalleryBlobUrl();
@@ -589,6 +619,12 @@ export function createModeStore() {
       const next: CalendarFocusStyle = calendarFocusStyle === "off" ? lastActiveFocusStyle : "off";
       writeSavedFocusStyle(next);
       set({ calendarFocusStyle: next });
+    },
+
+    toggleCalendarHoverCard: () => {
+      const next = !get().calendarHoverCardEnabled;
+      writeSavedHoverCardEnabled(next);
+      set({ calendarHoverCardEnabled: next });
     },
 
     clearError: () => set({ error: null }),

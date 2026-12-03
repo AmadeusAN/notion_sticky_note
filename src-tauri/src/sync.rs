@@ -357,7 +357,7 @@ impl SyncEngine {
                         state.progress_total = 0;
                         state.progress_message = None;
                     });
-                    match self.notion.query_tasks_since_with_progress(config, incremental_cursor.as_deref(), |pulled_so_far| {
+                    match self.notion.query_tasks_since_with_group_colors(config, incremental_cursor.as_deref(), |pulled_so_far| {
                         self.publish(|state| {
                             state.cycle_id = id;
                             state.status = "syncing".into();
@@ -373,9 +373,9 @@ impl SyncEngine {
                                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
                             match database_work(self.db.clone(), move |db| {
                                 let data_changed = if is_incremental {
-                                    db.merge_notion_incremental_with_groups(&remote, version)?
+                                    db.merge_notion_incremental_with_group_colors(&remote, version)?
                                 } else {
-                                    db.merge_notion_snapshot_with_groups(&remote, version)?
+                                    db.merge_notion_snapshot_with_group_colors(&remote, version)?
                                 };
                                 let _ = db.set_notion_last_pulled_at(&next_cursor, version)?;
                                 Ok(data_changed)

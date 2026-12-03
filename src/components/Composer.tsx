@@ -1,6 +1,8 @@
 import { useLocale } from "../stores/languageStore";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
-import type { Group, TaskScheduleInput } from "../types";
+import type { Group, GroupColorId, TaskScheduleInput } from "../types";
+import { useTaskStore } from "../stores/taskStore";
+import { GroupColorPicker } from "./GroupColorPicker";
 import { splitTaskText } from "../services/taskImport";
 import { validateSchedule } from "../services/taskDate";
 import { ScheduleFields } from "./ScheduleFields";
@@ -10,6 +12,7 @@ interface ComposerPayload {
   titles: string[];
   groupId: string | null;
   newGroupName: string | null;
+  newGroupColor?: GroupColorId;
   schedule?: TaskScheduleInput;
 }
 
@@ -48,6 +51,8 @@ export function Composer({
     return localGroups.length > 0 ? localGroups[0].id : "new";
   });
   const [groupName, setGroupName] = useState("");
+  const [newGroupColor, setNewGroupColor] = useState<GroupColorId>("default");
+  const setGroupColor = useTaskStore((s) => s.setGroupColor);
   const [schedule, setSchedule] = useState<TaskScheduleInput>(() => ({
     startDate: initialSchedule?.startDate ?? null,
     endDate: initialSchedule?.endDate ?? null,
@@ -109,6 +114,7 @@ export function Composer({
         titles,
         groupId: isNew ? null : groupId,
         newGroupName: isNew ? groupName.trim() : null,
+        ...(isNew && newGroupColor !== "default" ? { newGroupColor } : {}),
         ...(mode === "single" && hasSchedule ? { schedule } : {}),
       });
     } catch (e) {
@@ -197,16 +203,25 @@ export function Composer({
 
         <div className="composer-chips">
           {localGroups.map((g) => (
-            <button
+            <div
               key={g.id}
-              type="button"
-              className={`chip${groupId === g.id ? " active" : ""}`}
-              aria-pressed={groupId === g.id}
-              disabled={busy || Boolean(pendingGroups[g.id])}
-              onClick={() => setGroupId(g.id)}
+              className={`chip chip-group${groupId === g.id ? " active" : ""}`}
             >
-              {g.name}
-            </button>
+              <button
+                type="button"
+                className="chip-select"
+                aria-pressed={groupId === g.id}
+                disabled={busy || Boolean(pendingGroups[g.id])}
+                onClick={() => setGroupId(g.id)}
+              >
+                {g.name}
+              </button>
+              <GroupColorPicker
+                color={g.color}
+                disabled={busy || Boolean(pendingGroups[g.id])}
+                onChange={(nextColor) => void setGroupColor(g.id, nextColor)}
+              />
+            </div>
           ))}
           <button
             type="button"
@@ -220,21 +235,29 @@ export function Composer({
         {unavailable && <p className="hint" role="status">{l.t("该分组正在处理其他操作或已删除，请选择其他分组；输入内容仍保留。")}</p>}
 
         {isNew && (
-          <input
-            className="composer-input composer-input-sub"
-            placeholder={l.t("新分组名称")}
-            aria-label={l.t("分组名称")}
-            maxLength={24}
-            disabled={busy}
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && mode === "single" && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-          />
+          <div className="composer-new-group-row">
+            <input
+              className="composer-input composer-input-sub"
+              placeholder={l.t("新分组名称")}
+              aria-label={l.t("分组名称")}
+              maxLength={24}
+              disabled={busy}
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && mode === "single" && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+            <GroupColorPicker
+              color={newGroupColor}
+              align="right"
+              disabled={busy}
+              onChange={setNewGroupColor}
+            />
+          </div>
         )}
 
         {mode === "single" && (

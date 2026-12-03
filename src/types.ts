@@ -88,7 +88,20 @@ export interface Group {
   kind: GroupKind;
   position: number;
   createdAt: number;
+  color?: GroupColorId;
 }
+
+export type GroupColorId =
+  | "default"
+  | "gray"
+  | "brown"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "blue"
+  | "purple"
+  | "pink"
+  | "red";
 
 export interface TaskImportResult {
   group: Group;

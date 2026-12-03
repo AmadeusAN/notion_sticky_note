@@ -93,15 +93,35 @@ fn notion_group_id() -> String {
     NOTION_GROUP_ID.into()
 }
 
+pub fn is_valid_group_color(color: &str) -> bool {
+    matches!(
+        color.trim().to_ascii_lowercase().as_str(),
+        "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red"
+    )
+}
+
+pub fn normalize_group_color(color: Option<&str>) -> String {
+    match color.map(str::trim).map(str::to_ascii_lowercase) {
+        Some(c) if is_valid_group_color(&c) => c,
+        _ => "default".into(),
+    }
+}
+
+fn default_group_color() -> String {
+    "default".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
     pub id: String,
     pub name: String,
-    /// `"notion"` and `"archive"` are fixed groups; `"local"` groups are user-owned.
+    /// `"notion"` is the fixed group; `"local"` groups are user-owned.
     pub kind: String,
     pub position: i64,
     pub created_at: i64,
+    #[serde(default = "default_group_color")]
+    pub color: String,
 }
 
 #[derive(Debug, Serialize)]

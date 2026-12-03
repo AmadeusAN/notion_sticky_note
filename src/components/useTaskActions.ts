@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale } from "../stores/languageStore";
 import { useTaskStore } from "../stores/taskStore";
 import { useToastStore } from "../stores/toastStore";
-import type { Group, Task, TaskScheduleInput, TaskUpdateInput } from "../types";
+import type { Group, GroupColorId, Task, TaskScheduleInput, TaskUpdateInput } from "../types";
 import { apiListenTaskReminder } from "../services/tauriApi";
 
 export type Removal = { kind: "group"; group: Group } | { kind: "task"; task: Task };
@@ -11,6 +11,7 @@ export function useTaskActions() {
   const l = useLocale();
   const tasks = useTaskStore((s) => s.tasks);
   const createGroup = useTaskStore((s) => s.createGroup);
+  const setGroupColor = useTaskStore((s) => s.setGroupColor);
   const deleteGroup = useTaskStore((s) => s.deleteGroup);
   const deleteTask = useTaskStore((s) => s.deleteTask);
   const importTasks = useTaskStore((s) => s.importTasks);
@@ -80,13 +81,24 @@ export function useTaskActions() {
     titles: string[];
     groupId: string | null;
     newGroupName: string | null;
+    newGroupColor?: GroupColorId;
     schedule?: TaskScheduleInput;
   }) => {
     if (p.titles.length > 0) {
+      const existingIds = new Set(useTaskStore.getState().groups.map((g) => g.id));
       await importTasks(p.titles, p.groupId, p.newGroupName, p.schedule);
+      if (p.newGroupName && p.newGroupColor && p.newGroupColor !== "default") {
+        const created = useTaskStore
+          .getState()
+          .groups.find((g) => !existingIds.has(g.id) && g.name === p.newGroupName!.trim());
+        if (created) await setGroupColor(created.id, p.newGroupColor);
+      }
       pushToast(l.t("已添加 {count} 条任务", { count: p.titles.length }));
     } else if (p.newGroupName && !p.groupId) {
-      await createGroup(p.newGroupName);
+      const created = await createGroup(p.newGroupName);
+      if (p.newGroupColor && p.newGroupColor !== "default") {
+        await setGroupColor(created.id, p.newGroupColor);
+      }
       pushToast(l.t("已创建分组「{name}」", { name: p.newGroupName }));
     } else {
       throw new Error(l.t("请填写任务或新分组名称"));

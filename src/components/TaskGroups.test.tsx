@@ -68,26 +68,23 @@ it("keeps complete changed metadata and completion visible with stable group obj
   expect(localSection.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("false");
 });
 
-it("moves a completed task into Archive and restores it to the current local group without stale buckets", async () => {
+it("completes a task in-place without rendering an Archive group section", async () => {
   const sibling = { ...task, id: "sibling", groupId: other.id, title: "Other task" };
   await act(async () => useTaskStore.setState({ tasks: [task, sibling] }));
-  await act(async () => useTaskStore.setState({ tasks: [{ ...task, completed: true, groupId: archive.id }, sibling] }));
-  expect(section("Local").querySelector(".task-item")).toBeNull();
-  expect(section("Local").querySelector(".group-count")?.textContent).toBe("0");
-  expect(section("Archive").querySelector(".task-text")?.textContent).toBe(task.title);
-  expect(section("Archive").querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("true");
-  expect(section("Archive").querySelector<HTMLButtonElement>(".group-del")?.disabled).toBe(false);
-  await act(async () => useTaskStore.setState({ tasks: [sibling, { ...task, groupId: other.id }] }));
-  expect(section("Archive").querySelector(".task-item")).toBeNull();
-  expect(section("Archive").querySelector<HTMLButtonElement>(".group-del")?.disabled).toBe(true);
+  await act(async () => useTaskStore.setState({ tasks: [{ ...task, completed: true, groupId: local.id }, sibling] }));
+  expect(section("Archive")).toBeNull();
+  expect(section("Local").querySelector(".task-item")?.classList.contains("done")).toBe(true);
+  expect(section("Local").querySelector(".group-count")?.textContent).toBe("1");
+  expect(section("Local").querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => useTaskStore.setState({ tasks: [sibling, { ...task, completed: false, groupId: other.id }] }));
   expect([...section("Other").querySelectorAll(".task-text")].map((element) => element.textContent)).toEqual(["Other task", task.title]);
   expect(section("Other").querySelector(".group-count")?.textContent).toBe("2");
 });
 
-it("updates group identity, name and ordering while keeping Notion first and Archive last", async () => {
-  expect([...container.querySelectorAll(".group-title")].map((element) => element.textContent)).toEqual(["From Notion", "Local", "Other", "Archive"]);
+it("updates group identity, name and ordering while keeping Notion first and omitting Archive", async () => {
+  expect([...container.querySelectorAll(".group-title")].map((element) => element.textContent)).toEqual(["From Notion", "Local", "Other"]);
   await act(async () => useTaskStore.setState({ groups: [archive, { ...local, name: "Renamed", position: 5 }, other, notion] }));
-  expect([...container.querySelectorAll(".group-title")].map((element) => element.textContent)).toEqual(["From Notion", "Other", "Renamed", "Archive"]);
+  expect([...container.querySelectorAll(".group-title")].map((element) => element.textContent)).toEqual(["From Notion", "Other", "Renamed"]);
   expect(section("Renamed").querySelector(".task-text")?.textContent).toBe(task.title);
 });
 
@@ -131,16 +128,15 @@ it("distinguishes unconfigured, syncing, failed and successful empty Notion resu
 it("updates fixed display names across locale changes without changing stored group names or user content", async () => {
   const before = useTaskStore.getState();
   await act(async () => useLanguageStore.setState({ preference: "zh-CN", effective: "zh-CN" }));
-  expect([...container.querySelectorAll(".group-title")].map((element) => element.textContent)).toEqual(["来自 Notion", "Local", "Other", "归档"]);
+  expect([...container.querySelectorAll(".group-title")].map((element) => element.textContent)).toEqual(["来自 Notion", "Local", "Other"]);
   expect(section("Local").querySelector(".task-text")?.textContent).toBe(task.title);
   expect(useTaskStore.getState().groups).toBe(before.groups);
   expect(useTaskStore.getState().tasks).toBe(before.tasks);
-  expect(before.groups.find((group) => group.kind === "archive")?.name).toBe("Archive");
 });
 
 it("marks only reorderable custom groups and multi-task local lists as draggable without task grip icons", async () => {
   expect(section("From Notion").querySelector(".group-drag-handle")).toBeNull();
-  expect(section("Archive").querySelector(".group-drag-handle")).toBeNull();
+  expect(section("Archive")).toBeNull();
   expect(section("Local").querySelector(".group-drag-handle")).not.toBeNull();
   expect(section("Other").querySelector(".group-drag-handle")).not.toBeNull();
   expect(section("Local").querySelector(".task-drag-handle")).toBeNull();

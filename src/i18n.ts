@@ -567,7 +567,20 @@ const english = {
   "待同步 {count}": "{count} pending",
   "无法读取待同步本地任务": "Unable to read pending local tasks.",
   "Notion 已接收，但本地同步状态未能保存": "Notion accepted the update, but local sync state could not be saved.",
-  "收起详情": "Collapse panel"
+  "收起详情": "Collapse panel",
+  "悬浮卡片": "Hover Card",
+  "切换日历日期格悬浮放大卡片特效": "Toggle hover-lifted day cards in Month view",
+  "分组颜色": "Group color",
+  "默认色": "Default",
+  "灰色": "Gray",
+  "棕色": "Brown",
+  "橙色": "Orange",
+  "黄色": "Yellow",
+  "绿色": "Green",
+  "蓝色": "Blue",
+  "紫色": "Purple",
+  "粉色": "Pink",
+  "红色": "Red"
 } as const;
 export type MessageKey = keyof typeof english;
 const chinese: Partial<Record<MessageKey, string>> = {

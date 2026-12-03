@@ -61,14 +61,19 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
   const fallbackFocus = useRef<HTMLButtonElement>(null);
 
   const orderedGroups = useMemo(() => {
-    const rank = (kind: string) => (kind === "notion" ? 0 : kind === "archive" ? 2 : 1);
-    return [...groups].sort((a, b) => rank(a.kind) - rank(b.kind) || a.position - b.position);
+    const rank = (kind: string) => (kind === "notion" ? 0 : 1);
+    return groups
+      .filter((g) => g.kind !== "archive")
+      .sort((a, b) => rank(a.kind) - rank(b.kind) || a.position - b.position);
   }, [groups]);
 
-  const countsByGroup = useMemo(() => {
-    const map = new Map<string, number>();
+  const groupStats = useMemo(() => {
+    const map = new Map<string, { open: number; done: number }>();
     for (const task of tasks) {
-      map.set(task.groupId, (map.get(task.groupId) ?? 0) + 1);
+      const entry = map.get(task.groupId) ?? { open: 0, done: 0 };
+      if (task.completed) entry.done += 1;
+      else entry.open += 1;
+      map.set(task.groupId, entry);
     }
     return map;
   }, [tasks]);
@@ -88,6 +93,27 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
   );
 
   const openCount = useMemo(() => tasks.reduce((acc, t) => acc + Number(!t.completed), 0), [tasks]);
+  const doneCount = tasks.length - openCount;
+
+  const renderNavCount = (open: number, done: number) => (
+    <span
+      className="workspace-nav-count-wrap"
+      title={`${l.t("{count} 待办", { count: open })} · ${l.number(done)} ${l.t("已完成")}`}
+    >
+      <span
+        className={`workspace-nav-count workspace-nav-count-rest${
+          open > 0 ? " has-open" : done > 0 ? " is-clear" : ""
+        }`}
+      >
+        {open > 0 ? l.number(open) : done > 0 ? "✓" : l.number(0)}
+      </span>
+      <span className="workspace-nav-count workspace-nav-count-hover" aria-hidden="true">
+        <span className="nav-count-open">{l.number(open)}</span>
+        <span className="nav-count-sep">/</span>
+        <span className="nav-count-done">{l.number(done)}✓</span>
+      </span>
+    </span>
+  );
 
   const selectedGroup = useMemo(
     () => (selectedGroupId ? groups.find((g) => g.id === selectedGroupId) ?? null : null),
@@ -345,7 +371,7 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
               >
                 <span className="workspace-nav-home-dot" aria-hidden="true">⌂</span>
                 <span className="workspace-nav-label">{l.t("主页")}</span>
-                <span className="workspace-nav-count">{l.number(openCount)}</span>
+                {renderNavCount(openCount, doneCount)}
               </button>
 
               <button
@@ -357,7 +383,7 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
                 }}
               >
                 <span className="workspace-nav-label">{l.t("全部任务")}</span>
-                <span className="workspace-nav-count">{l.number(tasks.length)}</span>
+                {renderNavCount(openCount, doneCount)}
               </button>
 
               {orderedGroups.map((group) => {
@@ -392,10 +418,11 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
                     </div>
                   );
                 }
+                const stats = groupStats.get(group.id) ?? { open: 0, done: 0 };
                 return (
                   <div
                     key={group.id}
-                    className={`workspace-nav-row${!isHomePage && selectedGroupId === group.id ? " active" : ""}`}
+                    className={`workspace-nav-row${group.kind === "local" ? " has-rename" : ""}${!isHomePage && selectedGroupId === group.id ? " active" : ""}`}
                   >
                     <button
                       type="button"
@@ -405,13 +432,15 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
                         setSelectedGroupId(group.id);
                       }}
                     >
-                      <span className={`group-badge group-badge-${group.kind}`} aria-hidden>
-                        {group.kind === "notion" ? "N" : group.kind === "archive" ? "A" : "L"}
+                      <span
+                        className={`group-badge group-badge-${group.kind}`}
+                        data-group-color={group.color ?? "default"}
+                        aria-hidden
+                      >
+                        {group.kind === "notion" ? "N" : "L"}
                       </span>
                       <span className="workspace-nav-label">{label}</span>
-                      <span className="workspace-nav-count">
-                        {l.number(countsByGroup.get(group.id) ?? 0)}
-                      </span>
+                      {renderNavCount(stats.open, stats.done)}
                     </button>
                     {group.kind === "local" && (
                       <button
@@ -525,6 +554,7 @@ export function WorkspaceShell({ onOpenSettings }: Props) {
           ) : activeView === "calendar" ? (
             <CalendarView
               tasks={filteredTasks}
+              groups={groups}
               selectedTaskId={inspectedTaskId}
               externalFocusDayIso={calendarFocusDayIso}
               onSelectTask={(task) => setInspectedTaskId(task.id)}

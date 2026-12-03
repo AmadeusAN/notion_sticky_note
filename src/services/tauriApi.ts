@@ -301,44 +301,94 @@ function buildPreviewTasks(): Task[] {
       remindedAt: null,
       tags: [],
       updatedTime: now - 5000,
-      groupId: ARCHIVE_GROUP_ID,
-      position: 1,
+      groupId: "preview-backlog",
+      position: 2,
     },
+  ];
+}
+
+let previewGroupsState: Group[] | null = null;
+
+function defaultPreviewGroups(): Group[] {
+  return [
+    { id: NOTION_GROUP_ID, name: "来自 Notion", kind: "notion", position: 0, createdAt: 0, color: "blue" },
+    { id: "preview-focus", name: "Today", kind: "local", position: 1, createdAt: 1, color: "orange" },
+    { id: "preview-backlog", name: "Backlog", kind: "local", position: 2, createdAt: 2, color: "purple" },
   ];
 }
 
 export async function apiGetTaskView(): Promise<TaskView> {
   if (!isTauri()) {
     if (!previewTasksState) previewTasksState = buildPreviewTasks();
+    if (!previewGroupsState) previewGroupsState = defaultPreviewGroups();
     return {
       tasks: previewTasksState,
-      groups: [
-        { id: NOTION_GROUP_ID, name: "来自 Notion", kind: "notion", position: 0, createdAt: 0 },
-        { id: "preview-focus", name: "Today", kind: "local", position: 1, createdAt: 1 },
-        { id: "preview-backlog", name: "Backlog", kind: "local", position: 2, createdAt: 2 },
-        { id: ARCHIVE_GROUP_ID, name: "Archive", kind: "archive", position: 0, createdAt: 3 },
-      ],
+      groups: previewGroupsState.map((g) => ({ ...g })),
     };
   }
   return invoke<TaskView>("get_task_view");
 }
 
 export async function apiCreateGroup(name: string): Promise<Group> {
-  if (!isTauri()) throw new Error("浏览器预览不支持创建分组");
+  if (!isTauri()) {
+    if (!previewGroupsState) previewGroupsState = defaultPreviewGroups();
+    const created: Group = {
+      id: `preview-group-${Date.now()}`,
+      name: name.trim(),
+      kind: "local",
+      position: previewGroupsState.length,
+      createdAt: Date.now(),
+      color: "default",
+    };
+    previewGroupsState.push(created);
+    return { ...created };
+  }
   return invoke<Group>("create_group", { name });
 }
 
 export async function apiRenameGroup(id: string, name: string): Promise<Group> {
   if (!isTauri()) {
+    const trimmed = name.trim();
+    if (previewGroupsState) {
+      const existing = previewGroupsState.find((g) => g.id === id);
+      if (existing) {
+        existing.name = trimmed;
+        return { ...existing };
+      }
+    }
     return {
       id,
-      name: name.trim(),
+      name: trimmed,
       kind: "local",
       position: 1,
       createdAt: Date.now(),
+      color: "default",
     };
   }
   return invoke<Group>("rename_group", { id, name });
+}
+
+export async function apiSetGroupColor(
+  id: string,
+  color: NonNullable<Group["color"]>,
+): Promise<Group> {
+  if (!isTauri()) {
+    if (!previewGroupsState) previewGroupsState = defaultPreviewGroups();
+    const existing = previewGroupsState.find((g) => g.id === id);
+    if (existing) {
+      existing.color = color;
+      return { ...existing };
+    }
+    return {
+      id,
+      name: "Group",
+      kind: id === NOTION_GROUP_ID ? "notion" : "local",
+      position: 1,
+      createdAt: Date.now(),
+      color,
+    };
+  }
+  return invoke<Group>("set_group_color", { id, color });
 }
 
 export async function apiDeleteGroup(id: string): Promise<string[]> {

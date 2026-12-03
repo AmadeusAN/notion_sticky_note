@@ -183,6 +183,24 @@ impl NotionClient {
     where
         F: Fn(usize),
     {
+        let items = self
+            .query_tasks_since_with_group_colors(config, since_rfc3339, on_progress)
+            .await?;
+        Ok(items
+            .into_iter()
+            .map(|(task, tag)| (task, tag.map(|(name, _)| name)))
+            .collect())
+    }
+
+    pub async fn query_tasks_since_with_group_colors<F>(
+        &self,
+        config: &NotionConfig,
+        since_rfc3339: Option<&str>,
+        on_progress: F,
+    ) -> Result<Vec<(Task, Option<(String, Option<String>)>)>, NotionError>
+    where
+        F: Fn(usize),
+    {
         Self::require_config(config)?;
         let date_prop = if config.date_property.trim().is_empty() {
             "Date"
@@ -234,7 +252,7 @@ impl NotionClient {
             for page in pages {
                 validate_page(page, config)?;
                 if page_has_date(page, config) {
-                    results.push(parse_page_with_group(page, config).ok_or_else(protocol_error)?);
+                    results.push(parse_page_with_group_color(page, config).ok_or_else(protocol_error)?);
                 }
             }
             on_progress(results.len());
@@ -361,6 +379,99 @@ impl NotionClient {
         Err(error)
     }
 
+    pub async fn sync_group_option_color(
+        &self,
+        config: &NotionConfig,
+        group_name: &str,
+        color: &str,
+    ) -> Result<(), NotionError> {
+        Self::require_config(config)?;
+        let group_prop = config.group_property.trim();
+        let trimmed_name = group_name.trim();
+        if group_prop.is_empty() || trimmed_name.is_empty() {
+            return Ok(());
+        }
+        let target_color = crate::models::normalize_group_color(Some(color));
+        let db_url = format!("{}/databases/{}", self.base_url(), config.database_id.trim());
+        let get_resp = self
+            .http
+            .get(&db_url)
+            .headers(self.headers(&config.token)?)
+            .send()
+            .await
+            .map_err(NotionError::transport)?;
+        if !get_resp.status().is_success() {
+            return Err(response_error(get_resp).await.0);
+        }
+        let db_body: Value = get_resp
+            .json()
+            .await
+            .map_err(|err| if err.is_decode() { protocol_error() } else { NotionError::transport(err) })?;
+        let Some(prop_obj) = db_body.get("properties").and_then(|p| p.get(group_prop)) else {
+            return Ok(());
+        };
+        let prop_type = if prop_obj.get("multi_select").is_some() {
+            "multi_select"
+        } else if prop_obj.get("select").is_some() {
+            "select"
+        } else {
+            return Ok(());
+        };
+        let existing_options = prop_obj
+            .get(prop_type)
+            .and_then(|v| v.get("options"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut found = false;
+        let mut updated_options = Vec::with_capacity(existing_options.len() + 1);
+        for opt in existing_options {
+            let name_match = opt
+                .get("name")
+                .and_then(Value::as_str)
+                .map(|n| n.trim().eq_ignore_ascii_case(trimmed_name))
+                .unwrap_or(false);
+            if name_match {
+                found = true;
+                let mut next_opt = serde_json::Map::new();
+                if let Some(id) = opt.get("id").and_then(Value::as_str) {
+                    next_opt.insert("id".into(), json!(id));
+                }
+                next_opt.insert("name".into(), json!(opt.get("name").and_then(Value::as_str).unwrap_or(trimmed_name)));
+                next_opt.insert("color".into(), json!(target_color));
+                updated_options.push(Value::Object(next_opt));
+            } else {
+                updated_options.push(opt);
+            }
+        }
+        if !found {
+            updated_options.push(json!({"name": trimmed_name, "color": target_color}));
+        }
+
+        let patch_body = json!({
+            "properties": {
+                group_prop: {
+                    prop_type: {
+                        "options": updated_options
+                    }
+                }
+            }
+        });
+        let patch_resp = self
+            .http
+            .patch(&db_url)
+            .headers(self.headers(&config.token)?)
+            .json(&patch_body)
+            .send()
+            .await
+            .map_err(NotionError::transport)?;
+        if !patch_resp.status().is_success() {
+            return Err(response_error(patch_resp).await.0);
+        }
+        Ok(())
+    }
+
     async fn patch(&self, config: &NotionConfig, page_id: &str, properties: &Value) -> Result<reqwest::Response, NotionError> {
         Self::require_config(config)?;
         self.http.patch(format!("{}/pages/{page_id}", self.base_url()))
@@ -406,7 +517,10 @@ fn validate_page(page: &Value, config: &NotionConfig) -> Result<(), NotionError>
     valid().ok_or_else(protocol_error)
 }
 
-fn parse_page_with_group(page: &Value, config: &NotionConfig) -> Option<(Task, Option<String>)> {
+fn parse_page_with_group_color(
+    page: &Value,
+    config: &NotionConfig,
+) -> Option<(Task, Option<(String, Option<String>)>)> {
     let id = page.get("id")?.as_str()?.to_string();
     let props = page.get("properties")?;
     let title = extract_title(props.get(&config.title_property))
@@ -456,7 +570,7 @@ fn parse_page_with_group(page: &Value, config: &NotionConfig) -> Option<(Task, O
     } else {
         extract_multi_select(props, &[default_tag_prop, "tags", "Tags", "标签"])
     };
-    let group_tag = extract_group_tag(props, config);
+    let group_tag = extract_group_tag_with_color(props, config);
 
     let updated = page
         .get("last_edited_time")
@@ -787,17 +901,55 @@ fn extract_multi_select(props: &Value, names: &[&str]) -> Vec<String> {
     Vec::new()
 }
 
-fn extract_group_tag(props: &Value, config: &NotionConfig) -> Option<String> {
+fn extract_group_tag_with_color(
+    props: &Value,
+    config: &NotionConfig,
+) -> Option<(String, Option<String>)> {
     let prop_name = config.group_property.trim();
     let candidates: Vec<&str> = if prop_name.is_empty() {
         vec!["Tags 2", "Tag 2", "tags 2", "tag 2"]
     } else {
         vec![prop_name, "Tags 2", "Tag 2", "tags 2", "tag 2"]
     };
-    extract_multi_select(props, &candidates)
-        .into_iter()
-        .map(|s| s.trim().to_string())
-        .find(|s| !s.is_empty())
+    for name in candidates {
+        let Some(prop) = props.get(name) else {
+            continue;
+        };
+        if let Some(arr) = prop.get("multi_select").and_then(Value::as_array) {
+            for item in arr {
+                let Some(group_name) = item
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                let color = item
+                    .get("color")
+                    .and_then(Value::as_str)
+                    .filter(|c| crate::models::is_valid_group_color(c))
+                    .map(|c| crate::models::normalize_group_color(Some(c)));
+                return Some((group_name.to_string(), color));
+            }
+        }
+        if let Some(sel) = prop.get("select") {
+            if let Some(group_name) = sel
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let color = sel
+                    .get("color")
+                    .and_then(Value::as_str)
+                    .filter(|c| crate::models::is_valid_group_color(c))
+                    .map(|c| crate::models::normalize_group_color(Some(c)));
+                return Some((group_name.to_string(), color));
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1130,6 +1282,58 @@ mod http_tests {
         assert_eq!(
             query["filter"]["and"][1]["last_edited_time"]["on_or_after"],
             "2026-11-29T09:00:00Z"
+        );
+    }
+
+    #[tokio::test]
+    async fn pull_reads_tags2_color_and_sync_group_option_color_patches_database_schema() {
+        let mut tagged = page(PAGE, false);
+        tagged["properties"]["Tags 2"] = json!({
+            "multi_select": [{"id": "opt-1", "name": "Sprint", "color": "orange"}]
+        });
+        let db_schema = json!({
+            "properties": {
+                "Tags 2": {
+                    "type": "multi_select",
+                    "multi_select": {
+                        "options": [
+                            {"id": "opt-1", "name": "Sprint", "color": "orange"},
+                            {"id": "opt-2", "name": "Keep", "color": "blue"}
+                        ]
+                    }
+                }
+            }
+        });
+        let fixture = replies(vec![
+            Reply::ok(snapshot(vec![tagged])),
+            Reply::ok(db_schema),
+            Reply::ok(json!({})),
+        ]);
+        let client = NotionClient::with_base_url(fixture.url());
+        let rows = client
+            .query_tasks_since_with_group_colors(&config(), None, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(
+            rows[0].1.as_ref().map(|(n, c)| (n.as_str(), c.as_deref())),
+            Some(("Sprint", Some("orange")))
+        );
+
+        client
+            .sync_group_option_color(&config(), "Sprint", "red")
+            .await
+            .unwrap();
+        let reqs = fixture.requests();
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs[1].method, "GET");
+        assert_eq!(reqs[2].method, "PATCH");
+        assert_eq!(
+            reqs[2].body["properties"]["Tags 2"]["multi_select"]["options"][0]["color"],
+            "red"
+        );
+        assert_eq!(
+            reqs[2].body["properties"]["Tags 2"]["multi_select"]["options"][1]["color"],
+            "blue"
         );
     }
 }

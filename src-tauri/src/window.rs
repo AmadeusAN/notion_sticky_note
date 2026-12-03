@@ -21,6 +21,28 @@ pub fn apply_always_on_top<R: Runtime>(window: &WebviewWindow<R>, pinned: bool) 
     window
         .set_always_on_top(pinned)
         .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = HWND(hwnd.0);
+            let insert_after = if pinned { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    insert_after,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
     Ok(())
 }
 

@@ -1,10 +1,10 @@
 import { create } from "zustand";
-import type { Group, SyncState, Task, TaskScheduleInput, TaskUpdateInput, TaskView } from "../types";
+import type { Group, GroupColorId, SyncState, Task, TaskScheduleInput, TaskUpdateInput, TaskView } from "../types";
 import { ARCHIVE_GROUP_ID, NOTION_GROUP_ID } from "../types";
 import {
   apiClearArchive, apiCreateGroup, apiDeleteGroup, apiDeleteTask, apiForceSync,
   apiGetSyncState, apiGetTaskView, apiImportTasks, apiListenSyncState,
-  apiRenameGroup, apiReorderGroups, apiReorderTasks, apiToggleTask, apiUpdateTask,
+  apiRenameGroup, apiReorderGroups, apiReorderTasks, apiSetGroupColor, apiToggleTask, apiUpdateTask,
 } from "../services/tauriApi";
 import { buildDateSummary } from "../services/taskDate";
 
@@ -33,6 +33,7 @@ interface TaskState {
   dismissOperationError: () => void;
   createGroup: (name: string) => Promise<Group>;
   renameGroup: (id: string, name: string) => Promise<Group>;
+  setGroupColor: (id: string, color: GroupColorId) => Promise<Group>;
   deleteGroup: (id: string) => Promise<void>;
   reorderGroups: (orderedIds: string[]) => Promise<void>;
   reorderTasks: (groupId: string, orderedIds: string[]) => Promise<void>;
@@ -77,7 +78,8 @@ function sameTask(a: Task, b: Task): boolean {
 
 function sameGroup(a: Group, b: Group): boolean {
   return a.id === b.id && a.name === b.name && a.kind === b.kind &&
-    a.position === b.position && a.createdAt === b.createdAt;
+    a.position === b.position && a.createdAt === b.createdAt &&
+    (a.color ?? "default") === (b.color ?? "default");
 }
 
 function reconcile<T extends { id: string }>(previous: T[], incoming: T[], same: (a: T, b: T) => boolean): T[] {
@@ -255,6 +257,32 @@ export function createTaskStore() {
           return updated;
         } catch (error) {
           report(key, error, () => get().renameGroup(id, name));
+          throw error;
+        } finally {
+          end([id]);
+        }
+      },
+
+      setGroupColor: async (id, color) => {
+        writable(id);
+        const previousGroup = get().groups.find((g) => g.id === id);
+        if (!previousGroup) throw new Error("分组不存在");
+        const key = `set-group-color:${id}`;
+        begin(key, [id]);
+        set((state) => ({
+          groups: state.groups.map((g) => (g.id === id ? { ...g, color } : g)),
+        }));
+        try {
+          const updated = await apiSetGroupColor(id, color);
+          set((state) => ({
+            groups: state.groups.map((g) => (g.id === id ? updated : g)),
+          }));
+          return updated;
+        } catch (error) {
+          set((state) => ({
+            groups: state.groups.map((g) => (g.id === id ? previousGroup : g)),
+          }));
+          report(key, error, () => get().setGroupColor(id, color));
           throw error;
         } finally {
           end([id]);

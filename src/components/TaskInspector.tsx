@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLocale } from "../stores/languageStore";
-import { ARCHIVE_GROUP_ID, NOTION_GROUP_ID, type Group, type Task, type TaskScheduleInput, type TaskUpdateInput } from "../types";
+import { useTaskStore } from "../stores/taskStore";
+import { NOTION_GROUP_ID, type Group, type Task, type TaskScheduleInput, type TaskUpdateInput } from "../types";
 import { formatReminderBadge, formatScheduleBadge, validateSchedule } from "../services/taskDate";
+import { GroupColorPicker } from "./GroupColorPicker";
 import { ScheduleFields } from "./ScheduleFields";
 
 interface Props {
@@ -15,14 +17,16 @@ interface Props {
 
 export function TaskInspector({ task, groups, onSave, onToggle, onDelete, onClose }: Props) {
   const l = useLocale();
+  const setGroupColor = useTaskStore((s) => s.setGroupColor);
   const isNotion = Boolean(task.notionId || task.groupId === NOTION_GROUP_ID);
-  const isArchive = task.groupId === ARCHIVE_GROUP_ID;
-  const readonly = isArchive;
+  const readonly = false;
   const localGroups = groups.filter((g) => g.kind === "local");
+  const notionGroup = groups.find((g) => g.id === NOTION_GROUP_ID);
   const syncStatus = task.syncStatus ?? (task.notionId ? "synced" : task.startDate ? "local" : "unscheduled");
 
   const [title, setTitle] = useState(task.title);
   const [groupId, setGroupId] = useState(task.groupId);
+  const activeGroup = groups.find((g) => g.id === groupId) ?? groups.find((g) => g.id === task.groupId) ?? null;
   const [schedule, setSchedule] = useState<TaskScheduleInput>({
     startDate: task.startDate ?? null,
     endDate: task.endDate ?? null,
@@ -199,23 +203,38 @@ export function TaskInspector({ task, groups, onSave, onToggle, onDelete, onClos
               />
             </label>
 
-            {localGroups.length > 0 && (
-              <label className="schedule-field">
+            {(localGroups.length > 0 || activeGroup) && (
+              <div className="schedule-field">
                 <span>{l.t("所属分组")}</span>
-                <select
-                  className="composer-input schedule-input"
-                  aria-label={l.t("所属分组")}
-                  disabled={busy}
-                  value={groupId}
-                  onChange={(e) => setGroupId(e.target.value)}
-                >
-                  {localGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="inspector-group-row">
+                  <select
+                    className="composer-input schedule-input"
+                    aria-label={l.t("所属分组")}
+                    disabled={busy}
+                    value={groupId}
+                    onChange={(e) => setGroupId(e.target.value)}
+                  >
+                    {notionGroup && groupId === NOTION_GROUP_ID && (
+                      <option value={NOTION_GROUP_ID}>
+                        {notionGroup.name === "来自 Notion" ? l.t("来自 Notion") : notionGroup.name}
+                      </option>
+                    )}
+                    {localGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                  {activeGroup && (
+                    <GroupColorPicker
+                      color={activeGroup.color}
+                      align="right"
+                      disabled={busy}
+                      onChange={(nextColor) => void setGroupColor(activeGroup.id, nextColor)}
+                    />
+                  )}
+                </div>
+              </div>
             )}
 
             <div className="inspector-divider" />

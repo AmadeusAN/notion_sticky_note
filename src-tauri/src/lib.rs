@@ -114,6 +114,27 @@ async fn rename_group(id: String, name: String, state: State<'_, AppState>) -> R
 }
 
 #[tauri::command]
+async fn set_group_color(id: String, color: String, state: State<'_, AppState>) -> Result<Group, String> {
+    let group = database_work(state.db.clone(), move |db| db.set_group_color(&id, &color)).await?;
+    if group.kind == "local" {
+        if let Ok((config, _)) = database_work(state.db.clone(), Database::notion_context).await {
+            if config.is_configured() && config.sync_local_to_notion {
+                let group_name = group.name.clone();
+                let group_color = group.color.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(client) = notion::NotionClient::new() {
+                        let _ = client
+                            .sync_group_option_color(&config, &group_name, &group_color)
+                            .await;
+                    }
+                });
+            }
+        }
+    }
+    Ok(group)
+}
+
+#[tauri::command]
 async fn delete_group(id: String, state: State<'_, AppState>) -> Result<Vec<String>, String> {
     database_work(state.db.clone(), move |db| db.delete_group(&id)).await
 }
@@ -783,6 +804,7 @@ pub fn run() {
                     let _ = db.save_workspace_geometry(&applied);
                 }
                 let _ = win.show();
+                let _ = window::apply_always_on_top(&win, initial_pinned);
                 window::refresh_transparent_surface_force(&win);
             } else {
                 window::enable_sticky_window_style(&win, initial_pinned)?;
@@ -894,6 +916,7 @@ pub fn run() {
             get_task_view,
             create_group,
             rename_group,
+            set_group_color,
             delete_group,
             reorder_groups,
             reorder_tasks,

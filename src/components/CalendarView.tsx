@@ -14,7 +14,8 @@ import { themes } from "../themes";
 import { HoverCardAmbientCanvas } from "./HoverCardAmbientCanvas";
 import { apiFetchGalleryFeed } from "../services/tauriApi";
 import { listGallerySlides } from "../services/galleryDb";
-import { ARCHIVE_GROUP_ID, type Task, type TaskScheduleInput, type TaskUpdateInput } from "../types";
+import { normalizeGroupColor } from "../services/groupColors";
+import { ARCHIVE_GROUP_ID, type Group, type Task, type TaskScheduleInput, type TaskUpdateInput } from "../types";
 import { todayIso } from "../services/taskDate";
 import {
   computeCardGravityTilt,
@@ -54,6 +55,7 @@ function isTaskSynced(task: Task): boolean {
 
 interface Props {
   tasks: Task[];
+  groups?: Group[];
   selectedTaskId: string | null;
   externalFocusDayIso?: string | null;
   onSelectTask: (task: Task) => void;
@@ -101,6 +103,7 @@ function computeTimedTargetTimes(
 
 export function CalendarView({
   tasks,
+  groups = [],
   selectedTaskId,
   externalFocusDayIso,
   onSelectTask,
@@ -117,10 +120,15 @@ export function CalendarView({
     if (externalFocusDayIso) setCursorIso(externalFocusDayIso);
   }, [externalFocusDayIso]);
   const [showUnscheduled, setShowUnscheduled] = useState(true);
+  const groupColorById = useMemo(
+    () => new Map(groups.map((g) => [g.id, normalizeGroupColor(g.color)])),
+    [groups],
+  );
   const focusStyle = useModeStore((s) => s.calendarFocusStyle);
   const focusSize = useModeStore((s) => s.calendarFocusSize);
   const hoverScale = useModeStore((s) => s.calendarHoverScale);
   const hoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
+  const hoverCardEnabled = useModeStore((s) => s.calendarHoverCardEnabled);
   const galleryBackdropUrl = useModeStore((s) => s.activeGalleryBackdropUrl);
   const galleryConfig = useModeStore((s) => s.galleryConfig);
   const remoteGalleryCache = useModeStore((s) => s.remoteGalleryCache);
@@ -128,6 +136,7 @@ export function CalendarView({
   const setActiveGalleryBackdropUrl = useModeStore((s) => s.setActiveGalleryBackdropUrl);
   const setActiveGalleryBackdropBlob = useModeStore((s) => s.setActiveGalleryBackdropBlob);
   const toggleCalendarFocus = useModeStore((s) => s.toggleCalendarFocus);
+  const toggleCalendarHoverCard = useModeStore((s) => s.toggleCalendarHoverCard);
   const themeId = useSettingsStore((s) => s.theme);
   const activeThemeMode: "dark" | "light" =
     themes[themeId]?.mode === "light" ? "light" : "dark";
@@ -476,7 +485,7 @@ export function CalendarView({
       clientX: number,
       clientY: number,
     ) => {
-      if (mode !== "month" || moveDragRef.current || daySpanResizeRef.current) return;
+      if (!hoverCardEnabled || mode !== "month" || moveDragRef.current || daySpanResizeRef.current) return;
       const rect = cellEl.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -539,14 +548,14 @@ export function CalendarView({
       });
       startHoverSpring();
     },
-    [mode, monthWeeks.length, hoverScale, startHoverSpring],
+    [hoverCardEnabled, mode, monthWeeks.length, hoverScale, startHoverSpring],
   );
 
   useEffect(() => {
-    if (mode !== "month" || moveDrag?.active || Boolean(daySpanResize?.active)) {
+    if (!hoverCardEnabled || mode !== "month" || moveDrag?.active || Boolean(daySpanResize?.active)) {
       clearHoveredCell();
     }
-  }, [mode, moveDrag?.active, daySpanResize?.active, clearHoveredCell]);
+  }, [hoverCardEnabled, mode, moveDrag?.active, daySpanResize?.active, clearHoveredCell]);
 
   useEffect(() => () => stopHoverSpring(), [stopHoverSpring]);
 
@@ -1280,19 +1289,35 @@ export function CalendarView({
           </div>
 
           {mode === "month" && (
-            <button
-              type="button"
-              className={`cal-drawer-toggle cal-focus-toggle${focusActive ? " active" : ""}`}
-              aria-pressed={focusActive}
-              title={l.t("切换日历动态聚焦与周边模糊")}
-              onClick={() => toggleCalendarFocus()}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="m16 16 4.5 4.5" />
-              </svg>
-              <span>{l.t("动态聚焦")}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`cal-drawer-toggle cal-focus-toggle${focusActive ? " active" : ""}`}
+                aria-pressed={focusActive}
+                title={l.t("切换日历动态聚焦与周边模糊")}
+                onClick={() => toggleCalendarFocus()}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.5" />
+                  <path d="m16 16 4.5 4.5" />
+                </svg>
+                <span>{l.t("动态聚焦")}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`cal-drawer-toggle cal-hover-card-toggle${hoverCardEnabled ? " active" : ""}`}
+                aria-pressed={hoverCardEnabled}
+                title={l.t("切换日历日期格悬浮放大卡片特效")}
+                onClick={() => toggleCalendarHoverCard()}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="6" width="16" height="12" rx="2.5" />
+                  <path d="M8 10.5h8M8 14h5" />
+                </svg>
+                <span>{l.t("悬浮卡片")}</span>
+              </button>
+            </>
           )}
 
           <button
@@ -1398,7 +1423,7 @@ export function CalendarView({
                           const daySingles = effectiveSpans.filter(
                             (s) => !s.isMultiDay && s.startDate === dayIso,
                           );
-                          const isHoverLifted = hoveredCell?.dayIso === dayIso;
+                          const isHoverLifted = hoverCardEnabled && hoveredCell?.dayIso === dayIso;
                           const isExpandUp = isHoverLifted && hoveredCell.expandUp;
                           const cardStyle = isHoverLifted
                             ? ({
@@ -1500,6 +1525,7 @@ export function CalendarView({
                                     return (
                                       <div
                                         key={`multi-${task.id}`}
+                                        data-group-color={groupColorById.get(task.groupId) ?? "default"}
                                         onPointerDown={(e) => beginTaskMoveDrag(e, task, span)}
                                         onClick={(e) => {
                                           e.stopPropagation();
@@ -1551,6 +1577,7 @@ export function CalendarView({
                                   return (
                                     <div
                                       key={task.id}
+                                      data-group-color={groupColorById.get(task.groupId) ?? "default"}
                                       onPointerDown={(e) => beginTaskMoveDrag(e, task, span)}
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1612,6 +1639,7 @@ export function CalendarView({
                             return (
                               <div
                                 key={`${bar.task.id}-${weekDays[0]}`}
+                                data-group-color={groupColorById.get(task.groupId) ?? "default"}
                                 data-col-start={bar.colStart}
                                 data-col-span={bar.colSpan}
                                 onPointerDown={(e) => beginTaskMoveDrag(e, task, bar.span)}
@@ -1732,6 +1760,7 @@ export function CalendarView({
                         return (
                           <div
                             key={span.task.id}
+                            data-group-color={groupColorById.get(span.task.groupId) ?? "default"}
                             onPointerDown={(e) => beginTaskMoveDrag(e, span.task, span)}
                             onClick={() => {
                               if (justResizedRef.current) return;
@@ -1835,6 +1864,7 @@ export function CalendarView({
                           return (
                             <div
                               key={task.id}
+                              data-group-color={groupColorById.get(task.groupId) ?? "default"}
                               onPointerDown={(e) => beginTaskMoveDrag(e, task, ev.span)}
                               onClick={(e) => {
                                 e.stopPropagation();

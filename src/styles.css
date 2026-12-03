@@ -2304,10 +2304,91 @@ html[data-window-mode="workspace"] .app-shell {
   white-space: nowrap;
 }
 
+.workspace-nav-count-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  min-height: 18px;
+}
+
 .workspace-nav-count {
   font-size: 11px;
   color: var(--note-muted);
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  text-align: right;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.workspace-nav-count-rest.has-open {
+  color: var(--note-fg);
+  font-weight: 600;
+}
+
+.workspace-nav-item.active .workspace-nav-count-rest.has-open {
+  color: var(--note-accent);
+}
+
+.workspace-nav-count-rest.is-clear {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+html[data-mode="dark"] .workspace-nav-count-rest.is-clear {
+  color: #4ade80;
+}
+
+.workspace-nav-count-hover {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--note-card, var(--note-bg)) 90%, transparent);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.workspace-nav-count-hover .nav-count-open {
+  color: var(--note-accent);
+  font-weight: 600;
+}
+
+.workspace-nav-count-hover .nav-count-sep {
+  opacity: 0.45;
+}
+
+.workspace-nav-count-hover .nav-count-done {
+  color: #16a34a;
+  font-weight: 500;
+}
+
+html[data-mode="dark"] .workspace-nav-count-hover .nav-count-done {
+  color: #4ade80;
+}
+
+.workspace-nav-item:hover .workspace-nav-count-rest,
+.workspace-nav-item:focus-visible .workspace-nav-count-rest,
+.workspace-nav-row:hover .workspace-nav-count-rest,
+.workspace-nav-row:focus-within .workspace-nav-count-rest {
+  opacity: 0;
+}
+
+.workspace-nav-item:hover .workspace-nav-count-hover,
+.workspace-nav-item:focus-visible .workspace-nav-count-hover,
+.workspace-nav-row:hover .workspace-nav-count-hover,
+.workspace-nav-row:focus-within .workspace-nav-count-hover {
+  opacity: 1;
 }
 
 .workspace-nav-add {
@@ -2564,7 +2645,8 @@ html[data-window-mode="workspace"] .app-shell {
   background: color-mix(in srgb, var(--note-accent) 11%, transparent);
 }
 
-.cal-focus-toggle svg {
+.cal-focus-toggle svg,
+.cal-hover-card-toggle svg {
   width: 13px;
   height: 13px;
   fill: none;
@@ -5861,17 +5943,24 @@ html[data-mode="dark"] .icon-btn.is-synced {
 }
 
 .workspace-nav-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
+  width: 100%;
 }
 
 .workspace-nav-row .workspace-nav-item {
   flex: 1;
+  width: 100%;
   min-width: 0;
 }
 
 .workspace-nav-rename-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
   appearance: none;
   border: none;
   background: transparent;
@@ -5882,13 +5971,19 @@ html[data-mode="dark"] .icon-btn.is-synced {
   font-size: 11px;
   cursor: pointer;
   opacity: 0;
-  flex-shrink: 0;
+  pointer-events: none;
   transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
 }
 
-.workspace-nav-row:hover .workspace-nav-rename-btn,
-.workspace-nav-row:focus-within .workspace-nav-rename-btn {
-  opacity: 0.85;
+.workspace-nav-row.has-rename:hover .workspace-nav-rename-btn,
+.workspace-nav-row.has-rename:focus-within .workspace-nav-rename-btn {
+  opacity: 0.9;
+  pointer-events: auto;
+}
+
+.workspace-nav-row.has-rename:hover .workspace-nav-count-hover,
+.workspace-nav-row.has-rename:focus-within .workspace-nav-count-hover {
+  transform: translate(-24px, -50%);
 }
 
 .workspace-nav-rename-btn:hover {
@@ -6006,4 +6101,217 @@ html[data-mode="dark"] .cal-sync-dot.is-synced {
   gap: 8px;
   font-size: 12.5px;
   cursor: pointer;
+}
+
+/* ── Group Color Picker & Notion 10-Color Palette ─────────────────────── */
+
+.chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 10px;
+  cursor: default;
+}
+
+.chip-select {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  padding: 1px 0;
+  cursor: pointer;
+}
+
+.chip-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.composer-new-group-row,
+.inspector-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-new-group-row .composer-input,
+.inspector-group-row .schedule-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.group-color-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.group-color-dot-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--note-fg) 18%, transparent);
+  background: color-mix(in srgb, var(--note-bg) 72%, transparent);
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.chip.active .group-color-dot-btn {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.group-color-dot-btn:hover:not(:disabled) {
+  transform: scale(1.1);
+  border-color: color-mix(in srgb, var(--note-fg) 42%, transparent);
+}
+
+.group-color-dot-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.group-color-dot-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+
+.group-color-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 60;
+  display: grid;
+  grid-template-columns: repeat(5, 22px);
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--note-fg) 14%, transparent);
+  background: var(--glass-surface, var(--note-bg));
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.group-color-popover.align-left {
+  left: 0;
+}
+
+.group-color-popover.align-right {
+  right: 0;
+}
+
+.group-color-option {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 110ms ease, border-color 110ms ease;
+}
+
+.group-color-option:hover {
+  transform: scale(1.12);
+}
+
+.group-color-option.active {
+  border-color: var(--note-fg);
+}
+
+.group-color-option-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.group-color-check {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* ── Calendar & Sidebar Group Color Tokens ────────────────────────────── */
+
+[data-group-color="gray"] { --gc-accent: #787774; }
+[data-group-color="brown"] { --gc-accent: #9f6b53; }
+[data-group-color="orange"] { --gc-accent: #d9730d; }
+[data-group-color="yellow"] { --gc-accent: #cb912f; }
+[data-group-color="green"] { --gc-accent: #448361; }
+[data-group-color="blue"] { --gc-accent: #337ea9; }
+[data-group-color="purple"] { --gc-accent: #9065b0; }
+[data-group-color="pink"] { --gc-accent: #c14c8a; }
+[data-group-color="red"] { --gc-accent: #d44c47; }
+
+html[data-mode="dark"] [data-group-color="gray"] { --gc-accent: #9b9b9b; }
+html[data-mode="dark"] [data-group-color="brown"] { --gc-accent: #ba856f; }
+html[data-mode="dark"] [data-group-color="orange"] { --gc-accent: #ffa344; }
+html[data-mode="dark"] [data-group-color="yellow"] { --gc-accent: #ffdc49; }
+html[data-mode="dark"] [data-group-color="green"] { --gc-accent: #4dab9a; }
+html[data-mode="dark"] [data-group-color="blue"] { --gc-accent: #529cca; }
+html[data-mode="dark"] [data-group-color="purple"] { --gc-accent: #9a6dd7; }
+html[data-mode="dark"] [data-group-color="pink"] { --gc-accent: #e255a1; }
+html[data-mode="dark"] [data-group-color="red"] { --gc-accent: #ff7369; }
+
+.group-badge[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 18%, transparent);
+  color: var(--gc-accent);
+}
+
+.cal-pill[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 16%, var(--note-bg));
+  border-color: color-mix(in srgb, var(--gc-accent) 36%, transparent);
+}
+
+html[data-mode="dark"] .cal-pill[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 22%, var(--note-bg));
+  border-color: color-mix(in srgb, var(--gc-accent) 42%, transparent);
+}
+
+:root[data-mode="light"] .cal-day-card[data-backdrop]:not([data-backdrop="classic"]) .cal-pill[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 22%, rgba(255, 255, 255, 0.8));
+  border-color: color-mix(in srgb, var(--gc-accent) 44%, transparent);
+}
+
+html[data-mode="dark"] .cal-day-card[data-backdrop]:not([data-backdrop="classic"]) .cal-pill[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 26%, rgba(12, 15, 24, 0.62));
+  border-color: color-mix(in srgb, var(--gc-accent) 46%, transparent);
+}
+
+.cal-span-bar[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 22%, var(--note-bg));
+  border-color: color-mix(in srgb, var(--gc-accent) 44%, transparent);
+}
+
+html[data-mode="dark"] .cal-span-bar[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 26%, var(--note-bg));
+  border-color: color-mix(in srgb, var(--gc-accent) 48%, transparent);
+}
+
+.cal-timed-card[data-group-color]:not([data-group-color="default"]) {
+  background: color-mix(in srgb, var(--gc-accent) 20%, var(--note-bg));
+  border-left-color: var(--gc-accent);
+  border-top-color: color-mix(in srgb, var(--gc-accent) 34%, transparent);
+  border-right-color: color-mix(in srgb, var(--gc-accent) 34%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--gc-accent) 34%, transparent);
 }
