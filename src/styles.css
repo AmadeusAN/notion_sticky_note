@@ -3242,6 +3242,11 @@ html[data-mode="dark"] .workspace-nav-count-hover .nav-count-done {
   font-variant-numeric: tabular-nums;
 }
 
+.cal-pill-span-chip.is-due-today {
+  background: #e14d3d;
+  color: #ffffff;
+}
+
 .cal-month.is-focus-mosaic .cal-day-cell {
   filter: blur(var(--cell-blur, 0px));
   opacity: var(--cell-opacity, 1);

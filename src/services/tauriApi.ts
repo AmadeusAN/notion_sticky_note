@@ -183,6 +183,7 @@ let previewTasksState: Task[] | null = null;
 function buildPreviewTasks(): Task[] {
   const now = Date.now();
   const today = todayIso();
+  const yesterday = offsetDateIso(-1);
   const inTwoDays = offsetDateIso(2);
   const tomorrow = offsetDateIso(1);
   return [
@@ -244,6 +245,26 @@ function buildPreviewTasks(): Task[] {
       updatedTime: now - 1000,
       groupId: "preview-focus",
       position: 3,
+      syncStatus: "synced",
+    },
+    {
+      id: "preview-focus-4",
+      notionId: null,
+      title: "Review due-today urgent task",
+      completed: false,
+      progress: null,
+      remain: null,
+      date: `${yesterday} → ${today}`,
+      startDate: yesterday,
+      endDate: today,
+      startTime: null,
+      endTime: null,
+      reminderAt: null,
+      remindedAt: null,
+      tags: [],
+      updatedTime: now - 500,
+      groupId: "preview-focus",
+      position: 4,
       syncStatus: "synced",
     },
     {

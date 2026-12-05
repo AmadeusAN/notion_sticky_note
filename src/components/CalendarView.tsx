@@ -1649,6 +1649,7 @@ export function CalendarView({
                                     const isUnschedulingSource = Boolean(
                                       isUnschedulingTarget && moveDrag?.task.id === task.id,
                                     );
+                                    const isDueToday = !task.completed && span.endDate === today;
                                     return (
                                       <div
                                         key={`multi-${task.id}`}
@@ -1672,7 +1673,7 @@ export function CalendarView({
                                             void onToggleTask(task.id);
                                           }}
                                         />
-                                        <span className="cal-pill-span-chip">
+                                        <span className={`cal-pill-span-chip${isDueToday ? " is-due-today" : ""}`}>
                                           {`${span.startDate.slice(5)}→${span.endDate.slice(5)}`}
                                         </span>
                                         <span className="cal-pill-title">{task.title}</span>
