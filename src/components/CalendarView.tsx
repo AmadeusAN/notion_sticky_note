@@ -24,6 +24,7 @@ import {
   computeHoverCardLayout,
   computeRoiFramePct,
   computeSmoothLensState,
+  computeSmoothLensZoom,
   computeTrackOffsetsPct,
 } from "../services/calendarFocus";
 import {
@@ -126,7 +127,13 @@ export function CalendarView({
   );
   const focusStyle = useModeStore((s) => s.calendarFocusStyle);
   const focusSize = useModeStore((s) => s.calendarFocusSize);
+  const focusZoomLinked = useModeStore((s) => s.calendarFocusZoomLinked);
+  const focusZoom = useModeStore((s) => s.calendarFocusZoom);
   const focusEdgeMode = useModeStore((s) => s.calendarFocusEdgeMode);
+  const smoothLensZoom = useMemo(
+    () => computeSmoothLensZoom(focusSize, focusZoomLinked, focusZoom),
+    [focusSize, focusZoomLinked, focusZoom],
+  );
   const hoverScale = useModeStore((s) => s.calendarHoverScale);
   const hoverBackdrop = useModeStore((s) => s.calendarHoverBackdrop);
   const hoverCardEnabled = useModeStore((s) => s.calendarHoverCardEnabled);
@@ -662,11 +669,11 @@ export function CalendarView({
         x,
         y,
         Math.max(1, monthWeeks.length),
-        1.42,
-        1.38,
+        smoothLensZoom.zoomX,
+        smoothLensZoom.zoomY,
         focusSize,
-        0.18,
-        0.08,
+        smoothLensZoom.overscanX,
+        smoothLensZoom.overscanY,
       );
       const tx = s.txCanvasPct.toFixed(3);
       const ty = s.tyCanvasPct.toFixed(3);
@@ -688,7 +695,7 @@ export function CalendarView({
         roiEl.style.opacity = "1";
       }
     },
-    [monthWeeks.length, focusSize],
+    [monthWeeks.length, focusSize, smoothLensZoom],
   );
 
   const applyMosaicFrame = useCallback(
@@ -1004,9 +1011,10 @@ export function CalendarView({
   }, [isDaySpanResizing, onRescheduleTask, updateMonthFocusAtPoint]);
 
   const handleMonthPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    updateMonthFocusAtPoint(e.clientX, e.clientY);
+
     const targetEl = e.target as Element | null;
     if (targetEl?.closest(".cal-adjacent-month-wing")) {
-      updateMonthFocusAtPoint(e.clientX, e.clientY);
       clearHoveredCell();
       return;
     }
@@ -1028,8 +1036,6 @@ export function CalendarView({
       }
       return;
     }
-
-    updateMonthFocusAtPoint(e.clientX, e.clientY);
 
     if (
       hoverCardEnabled &&
@@ -1444,6 +1450,14 @@ export function CalendarView({
             <div
               className={`cal-month${focusStyle === "smooth" ? " is-focus-smooth" : focusStyle === "mosaic" ? " is-focus-mosaic" : ""}`}
               data-focus-edge={focusStyle === "smooth" ? focusEdgeMode : undefined}
+              style={
+                focusStyle === "smooth"
+                  ? ({
+                      "--lens-zoom-x": `${(smoothLensZoom.zoomX * 100).toFixed(1)}%`,
+                      "--lens-zoom-y": `${(smoothLensZoom.zoomY * 100).toFixed(1)}%`,
+                    } as CSSProperties)
+                  : undefined
+              }
             >
               <div
                 ref={monthWeekdaysClipRef}
@@ -1502,7 +1516,6 @@ export function CalendarView({
                 >
                   {monthWeeks.map((weekDays, rowIndex) => {
                   const bars = layoutMonthWeekBars(weekDays, effectiveSpans);
-                  const maxLane = bars.reduce((acc, bar) => Math.max(acc, bar.lane + 1), 0);
                   const visibleBars = bars.filter((b) => b.lane < 3);
 
                   return (
@@ -1617,7 +1630,11 @@ export function CalendarView({
                               </div>
                               <div
                                 className="cal-day-events"
-                                style={{ paddingTop: isHoverLifted ? "0px" : `${Math.min(3, maxLane) * 23}px` }}
+                                style={{
+                                  paddingTop: isHoverLifted
+                                    ? "0px"
+                                    : `${Math.min(3, visibleBars.reduce((acc, bar) => (colIndex >= bar.colStart && colIndex < bar.colStart + bar.colSpan ? Math.max(acc, bar.lane + 1) : acc), 0)) * 23}px`,
+                                }}
                               >
                                 {isHoverLifted &&
                                   dayMultiSpans.map((span) => {

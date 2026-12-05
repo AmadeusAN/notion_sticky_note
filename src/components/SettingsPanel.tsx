@@ -154,6 +154,10 @@ export function SettingsPanel({ onClose }: Props) {
   const setCalendarFocusStyle = useModeStore((s) => s.setCalendarFocusStyle);
   const calendarFocusSize = useModeStore((s) => s.calendarFocusSize);
   const setCalendarFocusSize = useModeStore((s) => s.setCalendarFocusSize);
+  const calendarFocusZoomLinked = useModeStore((s) => s.calendarFocusZoomLinked);
+  const setCalendarFocusZoomLinked = useModeStore((s) => s.setCalendarFocusZoomLinked);
+  const calendarFocusZoom = useModeStore((s) => s.calendarFocusZoom);
+  const setCalendarFocusZoom = useModeStore((s) => s.setCalendarFocusZoom);
   const calendarFocusEdgeMode = useModeStore((s) => s.calendarFocusEdgeMode);
   const setCalendarFocusEdgeMode = useModeStore((s) => s.setCalendarFocusEdgeMode);
   const calendarHoverScale = useModeStore((s) => s.calendarHoverScale);
@@ -605,6 +609,44 @@ export function SettingsPanel({ onClose }: Props) {
                     <p className="hint" style={{ marginTop: 6 }}>
                       {l.t("调整聚焦高亮窗口与清晰视野范围，在丝滑透镜与动态拼花下均生效。")}
                     </p>
+                    <label className="notion-sync-toggle" style={{ marginTop: 10 }}>
+                      <input
+                        type="checkbox"
+                        disabled={calendarFocusStyle !== "smooth"}
+                        checked={calendarFocusZoomLinked}
+                        onChange={(e) => setCalendarFocusZoomLinked(e.target.checked)}
+                      />
+                      <span>{l.t("ROI 与画布缩放联动")}</span>
+                    </label>
+                    {!calendarFocusZoomLinked ? (
+                      <div style={{ marginTop: 10 }}>
+                        <div className="settings-focus-size-head">
+                          <label htmlFor="calendar-focus-zoom">
+                            {l.t("画布放大倍率")}{" "}
+                            <span style={{ opacity: 0.65 }}>
+                              {new Intl.NumberFormat(l.locale, { style: "percent" }).format(calendarFocusZoom)}
+                            </span>
+                          </label>
+                        </div>
+                        <input
+                          id="calendar-focus-zoom"
+                          type="range"
+                          min={115}
+                          max={220}
+                          step={5}
+                          disabled={calendarFocusStyle !== "smooth"}
+                          value={Math.round(calendarFocusZoom * 100)}
+                          onChange={(e) => setCalendarFocusZoom(Number(e.target.value) / 100)}
+                        />
+                        <p className="hint" style={{ marginTop: 4 }}>
+                          {l.t("已解除联动，可单独调节丝滑透镜的背景日历放大倍率。")}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="hint" style={{ marginTop: 4 }}>
+                        {l.t("开启后，调小聚焦区域时背景日历会同步放大（聚焦更少日期、文字更大），调大时显示更多列。")}
+                      </p>
+                    )}
                 </div>
 
                 <div className="field">

@@ -18,7 +18,6 @@ interface Props {
 export function TaskInspector({ task, groups, onSave, onToggle, onDelete, onClose }: Props) {
   const l = useLocale();
   const setGroupColor = useTaskStore((s) => s.setGroupColor);
-  const isNotion = Boolean(task.notionId || task.groupId === NOTION_GROUP_ID);
   const readonly = false;
   const localGroups = groups.filter((g) => g.kind === "local");
   const notionGroup = groups.find((g) => g.id === NOTION_GROUP_ID);
@@ -246,16 +245,14 @@ export function TaskInspector({ task, groups, onSave, onToggle, onDelete, onClos
       </div>
 
       <div className="inspector-foot">
-        {!isNotion && (
-          <button
-            type="button"
-            className="btn-ghost inspector-del-btn"
-            disabled={busy}
-            onClick={() => onDelete(task)}
-          >
-            {l.t("删除任务")}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn-ghost inspector-del-btn"
+          disabled={busy}
+          onClick={() => onDelete(task)}
+        >
+          {l.t("删除任务")}
+        </button>
         {!readonly && (
           <button
             type="button"

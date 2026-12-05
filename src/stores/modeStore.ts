@@ -35,6 +35,8 @@ import {
 
 const FOCUS_STYLE_KEY = "sticky_calendar_focus_style";
 const FOCUS_SIZE_KEY = "sticky_calendar_focus_size";
+const FOCUS_ZOOM_LINKED_KEY = "sticky_calendar_focus_zoom_linked";
+const FOCUS_ZOOM_KEY = "sticky_calendar_focus_zoom";
 const FOCUS_EDGE_MODE_KEY = "sticky_calendar_focus_edge_mode";
 const HOVER_SCALE_KEY = "sticky_calendar_hover_scale";
 const HOVER_BACKDROP_KEY = "sticky_calendar_hover_backdrop";
@@ -76,6 +78,11 @@ function clampFocusSize(value: number): number {
   return Math.round(Math.max(0.65, Math.min(1.45, value)) * 100) / 100;
 }
 
+function clampFocusZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1.42;
+  return Math.round(Math.max(1.15, Math.min(2.2, value)) * 100) / 100;
+}
+
 function clampHoverScale(value: number): number {
   if (!Number.isFinite(value)) return 1.55;
   return Math.round(Math.max(1, Math.min(1.85, value)) * 100) / 100;
@@ -99,6 +106,30 @@ function readSavedFocusEdgeMode(): CalendarFocusEdgeMode {
     // Ignore storage unavailability.
   }
   return "adjacent";
+}
+
+function readSavedFocusZoomLinked(): boolean {
+  try {
+    const raw = window.localStorage.getItem(FOCUS_ZOOM_LINKED_KEY);
+    if (raw === "false") return false;
+    if (raw === "true") return true;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return true;
+}
+
+function readSavedFocusZoom(): number {
+  try {
+    const raw = window.localStorage.getItem(FOCUS_ZOOM_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return clampFocusZoom(parsed);
+    }
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return 1.42;
 }
 
 function readSavedFocusSize(): number {
@@ -197,6 +228,22 @@ function writeSavedFocusEdgeMode(mode: CalendarFocusEdgeMode): void {
   }
 }
 
+function writeSavedFocusZoomLinked(linked: boolean): void {
+  try {
+    window.localStorage.setItem(FOCUS_ZOOM_LINKED_KEY, linked ? "true" : "false");
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
+function writeSavedFocusZoom(zoom: number): void {
+  try {
+    window.localStorage.setItem(FOCUS_ZOOM_KEY, String(zoom));
+  } catch {
+    // Ignore storage unavailability.
+  }
+}
+
 function writeSavedFocusSize(size: number): void {
   try {
     window.localStorage.setItem(FOCUS_SIZE_KEY, String(size));
@@ -280,6 +327,8 @@ interface ModeState {
   error: string | null;
   calendarFocusStyle: CalendarFocusStyle;
   calendarFocusSize: number;
+  calendarFocusZoomLinked: boolean;
+  calendarFocusZoom: number;
   calendarFocusEdgeMode: CalendarFocusEdgeMode;
   calendarHoverScale: number;
   calendarHoverBackdrop: CalendarHoverBackdrop;
@@ -299,6 +348,8 @@ interface ModeState {
   minimize: () => Promise<void>;
   setCalendarFocusStyle: (style: CalendarFocusStyle) => void;
   setCalendarFocusSize: (size: number) => void;
+  setCalendarFocusZoomLinked: (linked: boolean) => void;
+  setCalendarFocusZoom: (zoom: number) => void;
   setCalendarFocusEdgeMode: (mode: CalendarFocusEdgeMode) => void;
   setCalendarHoverScale: (scale: number) => void;
   setCalendarHoverBackdrop: (backdrop: CalendarHoverBackdrop) => void;
@@ -316,6 +367,8 @@ interface ModeState {
 export function createModeStore() {
   const initialFocusStyle = readSavedFocusStyle();
   const initialFocusSize = readSavedFocusSize();
+  const initialFocusZoomLinked = readSavedFocusZoomLinked();
+  const initialFocusZoom = readSavedFocusZoom();
   const initialFocusEdgeMode = readSavedFocusEdgeMode();
   const initialHoverScale = readSavedHoverScale();
   const initialHoverBackdrop = readSavedHoverBackdrop();
@@ -349,6 +402,8 @@ export function createModeStore() {
     error: null,
     calendarFocusStyle: initialFocusStyle,
     calendarFocusSize: initialFocusSize,
+    calendarFocusZoomLinked: initialFocusZoomLinked,
+    calendarFocusZoom: initialFocusZoom,
     calendarFocusEdgeMode: initialFocusEdgeMode,
     calendarHoverScale: initialHoverScale,
     calendarHoverBackdrop: initialHoverBackdrop,
@@ -570,6 +625,17 @@ export function createModeStore() {
       const clamped = clampFocusSize(size);
       writeSavedFocusSize(clamped);
       set({ calendarFocusSize: clamped });
+    },
+
+    setCalendarFocusZoomLinked: (linked) => {
+      writeSavedFocusZoomLinked(linked);
+      set({ calendarFocusZoomLinked: linked });
+    },
+
+    setCalendarFocusZoom: (zoom) => {
+      const clamped = clampFocusZoom(zoom);
+      writeSavedFocusZoom(clamped);
+      set({ calendarFocusZoom: clamped });
     },
 
     setCalendarFocusEdgeMode: (edgeMode) => {

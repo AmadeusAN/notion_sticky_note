@@ -73,6 +73,38 @@ export function computeRoiFramePct(
   };
 }
 
+export interface SmoothLensZoomConfig {
+  zoomX: number;
+  zoomY: number;
+  overscanX: number;
+  overscanY: number;
+}
+
+/**
+ * Derive Smooth Lens background zoom and overscan from ROI size.
+ * When linked, smaller ROI sizes zoom the calendar in deeper (fewer visible columns, larger text).
+ */
+export function computeSmoothLensZoom(
+  focusSize: number,
+  linked: boolean,
+  manualZoom = 1.42,
+): SmoothLensZoomConfig {
+  const safeFocus = clamp(Number.isFinite(focusSize) ? focusSize : 1, 0.65, 1.45);
+  let zoomX: number;
+  let zoomY: number;
+  if (linked) {
+    const t = clamp((1.45 - safeFocus) / 0.8, 0, 1);
+    zoomX = Number((1.28 + t * 0.88).toFixed(3));
+    zoomY = Number((1.24 + t * 0.62).toFixed(3));
+  } else {
+    const z = clamp(Number.isFinite(manualZoom) ? manualZoom : 1.42, 1.15, 2.2);
+    zoomX = Number(z.toFixed(3));
+    zoomY = Number((1 + (z - 1) * 0.9).toFixed(3));
+  }
+  const overscanX = Number(clamp(zoomX * 0.125, 0.16, 0.27).toFixed(3));
+  return { zoomX, zoomY, overscanX, overscanY: 0.08 };
+}
+
 export interface SmoothLensState {
   txCanvasPct: number;
   tyCanvasPct: number;

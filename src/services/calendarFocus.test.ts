@@ -6,6 +6,7 @@ import {
   computeHoverCardLayout,
   computeRoiFramePct,
   computeSmoothLensState,
+  computeSmoothLensZoom,
   computeTrackOffsetsPct,
 } from "./calendarFocus";
 
@@ -86,6 +87,18 @@ describe("calendarFocus", () => {
     expect(paddedLeft.tyCanvasPct).toBeCloseTo((0.08 / 1.38) * 100, 4);
     expect(paddedRight.txCanvasPct).toBeCloseTo(((1 - 1.42 - 0.18) / 1.42) * 100, 4);
     expect(paddedRight.tyCanvasPct).toBeCloseTo(((1 - 1.38 - 0.08) / 1.38) * 100, 4);
+
+    const smallLinked = computeSmoothLensZoom(0.75, true);
+    const mediumLinked = computeSmoothLensZoom(1.0, true);
+    const largeLinked = computeSmoothLensZoom(1.3, true);
+    expect(smallLinked.zoomX).toBeGreaterThan(mediumLinked.zoomX);
+    expect(mediumLinked.zoomX).toBeGreaterThan(largeLinked.zoomX);
+    expect(smallLinked.zoomY).toBeGreaterThan(largeLinked.zoomY);
+
+    const unlinkedSmall = computeSmoothLensZoom(0.75, false, 1.6);
+    const unlinkedLarge = computeSmoothLensZoom(1.3, false, 1.6);
+    expect(unlinkedSmall.zoomX).toBe(1.6);
+    expect(unlinkedLarge.zoomX).toBe(1.6);
   });
 
   it("computes corner gravity 3D tilt and specular coordinates with clamping", () => {

@@ -588,7 +588,11 @@ const english = {
   "丝滑透镜开启时，在日历四周留出柔和缓冲空白，让边缘日期悬浮卡片居中展开而不挤压邻列。": "When Smooth Lens is on, adds soft overscan padding around the calendar so edge hover cards expand centered.",
   "上月": "Prev month",
   "下月": "Next month",
-  "下月短标": "Next"
+  "下月短标": "Next",
+  "ROI 与画布缩放联动": "Link ROI size with calendar zoom",
+  "画布放大倍率": "Calendar zoom scale",
+  "开启后，调小聚焦区域时背景日历会同步放大（聚焦更少日期、文字更大），调大时显示更多列。": "When enabled, smaller ROI sizes zoom the calendar in deeper (fewer visible columns, larger text).",
+  "已解除联动，可单独调节丝滑透镜的背景日历放大倍率。": "Unlinked: adjust the Smooth Lens calendar zoom independently."
 } as const;
 export type MessageKey = keyof typeof english;
 const chinese: Partial<Record<MessageKey, string>> = {

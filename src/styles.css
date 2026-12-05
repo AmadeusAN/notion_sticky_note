@@ -2744,14 +2744,14 @@ html[data-mode="dark"] .workspace-nav-count-hover .nav-count-done {
 }
 
 .cal-month.is-focus-smooth .cal-month-weekdays {
-  width: 142%;
+  width: var(--lens-zoom-x, 142%);
   overflow: visible;
   will-change: transform;
 }
 
 .cal-month.is-focus-smooth .cal-month-weeks {
-  width: 142%;
-  height: 138%;
+  width: var(--lens-zoom-x, 142%);
+  height: var(--lens-zoom-y, 138%);
   flex: none;
   overflow: visible;
   will-change: transform;

@@ -489,7 +489,11 @@ export async function apiListenTaskReminder(onReminder: (task: Task) => void): P
 }
 
 export async function apiDeleteTask(id: string): Promise<void> {
-  if (!isTauri()) throw new Error("浏览器预览不支持删除任务");
+  if (!isTauri()) {
+    if (!previewTasksState) previewTasksState = buildPreviewTasks();
+    previewTasksState = previewTasksState.filter((t) => t.id !== id);
+    return;
+  }
   await invoke("delete_task", { id });
 }
 

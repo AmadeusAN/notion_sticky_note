@@ -472,6 +472,22 @@ impl NotionClient {
         Ok(())
     }
 
+    pub async fn archive_page(&self, config: &NotionConfig, page_id: &str) -> Result<(), NotionError> {
+        Self::require_config(config)?;
+        let resp = self
+            .http
+            .patch(format!("{}/pages/{page_id}", self.base_url()))
+            .headers(self.headers(&config.token)?)
+            .json(&json!({ "archived": true }))
+            .send()
+            .await
+            .map_err(NotionError::transport)?;
+        if !resp.status().is_success() {
+            return Err(response_error(resp).await.0);
+        }
+        Ok(())
+    }
+
     async fn patch(&self, config: &NotionConfig, page_id: &str, properties: &Value) -> Result<reqwest::Response, NotionError> {
         Self::require_config(config)?;
         self.http.patch(format!("{}/pages/{page_id}", self.base_url()))
@@ -1335,5 +1351,17 @@ mod http_tests {
             reqs[2].body["properties"]["Tags 2"]["multi_select"]["options"][1]["color"],
             "blue"
         );
+    }
+
+    #[tokio::test]
+    async fn archive_page_patches_archived_true() {
+        let fixture = replies(vec![Reply::ok(json!({}))]);
+        let client = NotionClient::with_base_url(fixture.url());
+        client.archive_page(&config(), PAGE).await.unwrap();
+        let reqs = fixture.requests();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].method, "PATCH");
+        assert_eq!(reqs[0].path, format!("/v1/pages/{PAGE}"));
+        assert_eq!(reqs[0].body, json!({ "archived": true }));
     }
 }

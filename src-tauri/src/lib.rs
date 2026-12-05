@@ -187,7 +187,19 @@ async fn update_task(
 
 #[tauri::command]
 async fn delete_task(id: String, state: State<'_, AppState>) -> Result<(), String> {
-    database_work(state.db.clone(), move |db| db.delete_local_task(&id)).await
+    let notion_id = database_work(state.db.clone(), move |db| db.delete_task_returning_notion_id(&id)).await?;
+    if let Some(page_id) = notion_id {
+        if let Ok((config, _)) = database_work(state.db.clone(), Database::notion_context).await {
+            if config.is_configured() {
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(client) = notion::NotionClient::new() {
+                        let _ = client.archive_page(&config, &page_id).await;
+                    }
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]

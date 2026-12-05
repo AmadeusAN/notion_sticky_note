@@ -2191,6 +2191,34 @@ impl Database {
         Ok(())
     }
 
+    /// Delete any task (local or Notion-cached) cleanly and clean up queued outbox ops,
+    /// returning its `notion_id` if present so caller can archive the remote Notion page.
+    pub fn delete_task_returning_notion_id(&self, id: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        let row: Option<Option<String>> = tx
+            .query_row(
+                "SELECT notion_id FROM tasks WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(notion_id) = row else {
+            return Err(crate::language::text("The task no longer exists.", "任务不存在").into());
+        };
+        tx.execute("DELETE FROM pending_ops WHERE task_id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        if let Some(ref nid) = notion_id {
+            tx.execute("DELETE FROM pending_ops WHERE task_id = ?1", params![nid])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.execute("DELETE FROM tasks WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(notion_id)
+    }
+
     /// Seed demo content once (flagged), into a deletable local group.
     pub fn seed_mocks_if_empty(&self) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
@@ -3865,5 +3893,32 @@ mod tests {
         assert_eq!(sprint.color, "red");
         let reading = groups.iter().find(|g| g.name == "Reading").unwrap();
         assert_eq!(reading.color, "purple");
+    }
+
+    #[test]
+    fn delete_task_returning_notion_id_removes_local_and_notion_tasks_with_outbox() {
+        let db = test_db();
+        let cfg = configure(&db);
+        let version = db.notion_context().unwrap().1;
+        let page_id = "11111111111111111111111111111111";
+        let remote = remote_task(page_id);
+        db.merge_notion_snapshot(&[remote], version).unwrap();
+        let _ = db.toggle_task(page_id).unwrap();
+
+        let g = db.create_group("Local").unwrap();
+        let local = db
+            .import_local_tasks(vec!["Local Delete".into()], Some(&g.id), None)
+            .unwrap()
+            .tasks
+            .remove(0);
+        assert_eq!(db.delete_task_returning_notion_id(&local.id).unwrap(), None);
+        assert!(db.get_task(&local.id).unwrap().is_none());
+
+        assert_eq!(
+            db.delete_task_returning_notion_id(page_id).unwrap().as_deref(),
+            Some(page_id)
+        );
+        assert!(db.get_task(page_id).unwrap().is_none());
+        let _ = cfg;
     }
 }
