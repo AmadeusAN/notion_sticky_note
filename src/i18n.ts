@@ -185,6 +185,7 @@ const english = {
   "在此日新建任务": "Add task on this day",
   "全天": "All day",
   "拖动调整时长": "Drag to resize duration",
+  "拖动调整开始日期": "Drag to adjust start date",
   "拖动调整结束日期": "Drag to adjust end date",
   "移至未排期": "Unschedule",
   "松开即可清除日期并移至未排期": "Drop to clear date & unschedule",

@@ -34,6 +34,7 @@ export interface TimedEventLayout {
 export interface DaySpanResizePreview {
   taskId: string;
   startDate: string;
+  previewStartDate?: string;
   previewEndDate: string;
 }
 
@@ -84,6 +85,12 @@ export function applyTaskMovePreview(
   return replaced ? updated : [...updated, nextSpan];
 }
 
+export function clampResizeStartDate(hoveredDayIso: string, endDate: string): string {
+  if (!parseIsoDate(hoveredDayIso)) return endDate;
+  if (!parseIsoDate(endDate)) return hoveredDayIso;
+  return hoveredDayIso > endDate ? endDate : hoveredDayIso;
+}
+
 export function clampResizeEndDate(startDate: string, hoveredDayIso: string): string {
   if (!parseIsoDate(hoveredDayIso)) return startDate;
   if (!parseIsoDate(startDate)) return hoveredDayIso;
@@ -97,11 +104,14 @@ export function applyDaySpanResizePreview(
   if (!preview) return spans as TaskSpan[];
   return spans.map((span) => {
     if (span.task.id !== preview.taskId) return span;
-    const endDate = clampResizeEndDate(span.startDate, preview.previewEndDate);
-    const isMultiDay = endDate > span.startDate;
+    const rawStart = preview.previewStartDate ?? span.startDate;
+    const endDate = clampResizeEndDate(rawStart, preview.previewEndDate);
+    const startDate = clampResizeStartDate(rawStart, endDate);
+    const isMultiDay = endDate > startDate;
     const isTimed = !isMultiDay && parseTimeToMinutes(span.startTime) !== null;
     return {
       ...span,
+      startDate,
       endDate,
       isMultiDay,
       isTimed,

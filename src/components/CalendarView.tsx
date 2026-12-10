@@ -32,6 +32,7 @@ import {
   applyDaySpanResizePreview,
   applyTaskMovePreview,
   clampResizeEndDate,
+  clampResizeStartDate,
   computeMovedDateRange,
   diffDays,
   getMonthGridDays,
@@ -160,8 +161,10 @@ export function CalendarView({
   const [daySpanResize, setDaySpanResize] = useState<{
     taskId: string;
     taskTitle: string;
-    startDate: string;
+    edge: "start" | "end";
+    origStartDate: string;
     origEndDate: string;
+    previewStartDate: string;
     previewEndDate: string;
     startTime: string | null;
     endTime: string | null;
@@ -338,7 +341,17 @@ export function CalendarView({
   const effectiveSpans = useMemo(
     () =>
       applyTaskMovePreview(
-        applyDaySpanResizePreview(spans, daySpanResize?.active ? daySpanResize : null),
+        applyDaySpanResizePreview(
+          spans,
+          daySpanResize?.active
+            ? {
+                taskId: daySpanResize.taskId,
+                startDate: daySpanResize.origStartDate,
+                previewStartDate: daySpanResize.previewStartDate,
+                previewEndDate: daySpanResize.previewEndDate,
+              }
+            : null,
+        ),
         movePreview,
       ),
     [spans, daySpanResize, movePreview],
@@ -840,6 +853,7 @@ export function CalendarView({
     mode,
     focusStyle,
     spans.length,
+    daySpanResize?.previewStartDate,
     daySpanResize?.previewEndDate,
     movePreview?.startDate,
     movePreview?.endDate,
@@ -847,14 +861,16 @@ export function CalendarView({
     applyMosaicFrame,
   ]);
 
-  const beginDaySpanResize = (e: ReactPointerEvent, span: TaskSpan) => {
+  const beginDaySpanResize = (e: ReactPointerEvent, span: TaskSpan, edge: "start" | "end") => {
     e.preventDefault();
     e.stopPropagation();
     const next = {
       taskId: span.task.id,
       taskTitle: span.task.title,
-      startDate: span.startDate,
+      edge,
+      origStartDate: span.startDate,
       origEndDate: span.endDate,
+      previewStartDate: span.startDate,
       previewEndDate: span.endDate,
       startTime: span.startTime,
       endTime: span.endTime,
@@ -869,18 +885,74 @@ export function CalendarView({
     setDaySpanResize(next);
   };
 
-  const renderSpanResizeHandle = (span: TaskSpan) => (
-    <span
-      className="cal-span-resize-handle"
-      onPointerDown={(e) => beginDaySpanResize(e, span)}
-      onClick={(e) => e.stopPropagation()}
-      title={l.t("拖动调整结束日期")}
-      aria-label={l.t("拖动调整结束日期")}
-    >
-      <svg viewBox="0 0 12 12" aria-hidden="true">
-        <path d="M2 6h7.5M6.5 3l3 3-3 3" />
-      </svg>
-    </span>
+  const handleResizeEdgePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (moveDragRef.current || daySpanResizeRef.current) {
+      delete e.currentTarget.dataset.resizeEdge;
+      return;
+    }
+    const targetEl = e.target as Element | null;
+    if (targetEl?.closest(".cal-mini-check")) {
+      delete e.currentTarget.dataset.resizeEdge;
+      return;
+    }
+    if (targetEl?.closest(".cal-span-resize-handle.is-start")) {
+      e.currentTarget.dataset.resizeEdge = "start";
+      return;
+    }
+    if (targetEl?.closest(".cal-span-resize-handle.is-end")) {
+      e.currentTarget.dataset.resizeEdge = "end";
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const fromLeft = e.clientX - rect.left;
+    const fromRight = rect.right - e.clientX;
+    const threshold = Math.min(26, rect.width * 0.28);
+    if (fromRight <= threshold) {
+      e.currentTarget.dataset.resizeEdge = "end";
+    } else if (fromLeft <= threshold) {
+      e.currentTarget.dataset.resizeEdge = "start";
+    } else {
+      delete e.currentTarget.dataset.resizeEdge;
+    }
+  };
+
+  const handleResizeEdgePointerLeave = (e: ReactPointerEvent<HTMLDivElement>) => {
+    delete e.currentTarget.dataset.resizeEdge;
+  };
+
+  const renderSpanResizeHandles = (
+    span: TaskSpan,
+    edges: { start?: boolean; end?: boolean } = { start: true, end: true },
+  ) => (
+    <>
+      {edges.start !== false && (
+        <span
+          className="cal-span-resize-handle is-start"
+          onPointerDown={(e) => beginDaySpanResize(e, span, "start")}
+          onClick={(e) => e.stopPropagation()}
+          title={l.t("拖动调整开始日期")}
+          aria-label={l.t("拖动调整开始日期")}
+        >
+          <svg viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M10 6H2.5M5.5 3l-3 3 3 3" />
+          </svg>
+        </span>
+      )}
+      {edges.end !== false && (
+        <span
+          className="cal-span-resize-handle is-end"
+          onPointerDown={(e) => beginDaySpanResize(e, span, "end")}
+          onClick={(e) => e.stopPropagation()}
+          title={l.t("拖动调整结束日期")}
+          aria-label={l.t("拖动调整结束日期")}
+        >
+          <svg viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M2 6h7.5M6.5 3l3 3-3 3" />
+          </svg>
+        </span>
+      )}
+    </>
   );
 
   const updateMonthFocusAtPoint = useCallback(
@@ -954,7 +1026,14 @@ export function CalendarView({
           break;
         }
       }
-      const nextEnd = dayIso ? clampResizeEndDate(curr.startDate, dayIso) : curr.previewEndDate;
+      const nextStart =
+        curr.edge === "start" && dayIso
+          ? clampResizeStartDate(dayIso, curr.origEndDate)
+          : curr.origStartDate;
+      const nextEnd =
+        curr.edge === "end" && dayIso
+          ? clampResizeEndDate(curr.origStartDate, dayIso)
+          : curr.origEndDate;
       setDaySpanResize((prev) =>
         prev
           ? {
@@ -962,6 +1041,7 @@ export function CalendarView({
               active: true,
               clientX: e.clientX,
               clientY: e.clientY,
+              previewStartDate: nextStart,
               previewEndDate: nextEnd,
             }
           : null,
@@ -983,11 +1063,14 @@ export function CalendarView({
         justResizedRef.current = false;
       }, 0);
       if (!current?.active) return;
-      if (current.previewEndDate !== current.origEndDate) {
-        const isSingleDay = current.previewEndDate === current.startDate;
+      if (
+        current.previewStartDate !== current.origStartDate ||
+        current.previewEndDate !== current.origEndDate
+      ) {
+        const isSingleDay = current.previewEndDate === current.previewStartDate;
         void onRescheduleTask(current.taskId, {
           updateSchedule: true,
-          startDate: current.startDate,
+          startDate: current.previewStartDate,
           endDate: isSingleDay ? null : current.previewEndDate,
           startTime: isSingleDay ? current.startTime : null,
           endTime: isSingleDay ? current.endTime : null,
@@ -1537,7 +1620,7 @@ export function CalendarView({
                           );
                           const isSpanPreview = Boolean(
                             daySpanResize?.active &&
-                              dayIso >= daySpanResize.startDate &&
+                              dayIso >= daySpanResize.previewStartDate &&
                               dayIso <= daySpanResize.previewEndDate,
                           );
                           const dayMultiSpans = effectiveSpans.filter(
@@ -1640,28 +1723,31 @@ export function CalendarView({
                                   dayMultiSpans.map((span) => {
                                     const task = span.task;
                                     const editable = isEditableLocalTask(task);
-                                    const isResizingSpan = Boolean(
-                                      daySpanResize?.active && daySpanResize.taskId === task.id,
-                                    );
-                                    const isMovingPreview = Boolean(
-                                      movePreview && movePreview.task.id === task.id,
-                                    );
-                                    const isUnschedulingSource = Boolean(
-                                      isUnschedulingTarget && moveDrag?.task.id === task.id,
-                                    );
-                                    const isDueToday = !task.completed && span.endDate === today;
-                                    return (
-                                      <div
-                                        key={`multi-${task.id}`}
-                                        data-group-color={groupColorById.get(task.groupId) ?? "default"}
-                                        onPointerDown={(e) => beginTaskMoveDrag(e, task, span)}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          if (justResizedRef.current) return;
-                                          onSelectTask(task);
-                                        }}
-                                        className={`cal-pill is-multiday-inline${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
-                                      >
+                                      const isResizingSpan = Boolean(
+                                        daySpanResize?.active && daySpanResize.taskId === task.id,
+                                      );
+                                      const resizingEdge = isResizingSpan ? daySpanResize?.edge : undefined;
+                                      const isMovingPreview = Boolean(
+                                        movePreview && movePreview.task.id === task.id,
+                                      );
+                                      const isUnschedulingSource = Boolean(
+                                        isUnschedulingTarget && moveDrag?.task.id === task.id,
+                                      );
+                                      const isDueToday = !task.completed && span.endDate === today;
+                                      return (
+                                        <div
+                                          key={`multi-${task.id}`}
+                                          data-group-color={groupColorById.get(task.groupId) ?? "default"}
+                                          onPointerDown={(e) => beginTaskMoveDrag(e, task, span)}
+                                          onPointerMove={editable ? handleResizeEdgePointerMove : undefined}
+                                          onPointerLeave={editable ? handleResizeEdgePointerLeave : undefined}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (justResizedRef.current) return;
+                                            onSelectTask(task);
+                                          }}
+                                          className={`cal-pill is-multiday-inline${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${resizingEdge ? ` is-resizing-${resizingEdge}` : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                        >
                                         <button
                                           type="button"
                                           className="cal-mini-check"
@@ -1686,7 +1772,7 @@ export function CalendarView({
                                             ↻
                                           </span>
                                         )}
-                                        {editable && renderSpanResizeHandle(span)}
+                                        {editable && renderSpanResizeHandles(span)}
                                       </div>
                                     );
                                   })}
@@ -1696,6 +1782,7 @@ export function CalendarView({
                                   const isResizingSpan = Boolean(
                                     daySpanResize?.active && daySpanResize.taskId === task.id,
                                   );
+                                  const resizingEdge = isResizingSpan ? daySpanResize?.edge : undefined;
                                   const isMovingPreview = Boolean(
                                     movePreview && movePreview.task.id === task.id,
                                   );
@@ -1707,12 +1794,14 @@ export function CalendarView({
                                       key={task.id}
                                       data-group-color={groupColorById.get(task.groupId) ?? "default"}
                                       onPointerDown={(e) => beginTaskMoveDrag(e, task, span)}
+                                      onPointerMove={editable ? handleResizeEdgePointerMove : undefined}
+                                      onPointerLeave={editable ? handleResizeEdgePointerLeave : undefined}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         if (justResizedRef.current) return;
                                         onSelectTask(task);
                                       }}
-                                      className={`cal-pill${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                      className={`cal-pill${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${resizingEdge ? ` is-resizing-${resizingEdge}` : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                                     >
                                       <button
                                         type="button"
@@ -1738,7 +1827,7 @@ export function CalendarView({
                                           ↻
                                         </span>
                                       )}
-                                      {editable && renderSpanResizeHandle(span)}
+                                      {editable && renderSpanResizeHandles(span)}
                                     </div>
                                   );
                                 })}
@@ -1757,6 +1846,7 @@ export function CalendarView({
                             const isResizingSpan = Boolean(
                               daySpanResize?.active && daySpanResize.taskId === task.id,
                             );
+                            const resizingEdge = isResizingSpan ? daySpanResize?.edge : undefined;
                             const isMovingPreview = Boolean(
                               movePreview && movePreview.task.id === task.id,
                             );
@@ -1771,12 +1861,14 @@ export function CalendarView({
                                 data-col-start={bar.colStart}
                                 data-col-span={bar.colSpan}
                                 onPointerDown={(e) => beginTaskMoveDrag(e, task, bar.span)}
+                                onPointerMove={editable ? handleResizeEdgePointerMove : undefined}
+                                onPointerLeave={editable ? handleResizeEdgePointerLeave : undefined}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (justResizedRef.current) return;
                                   onSelectTask(task);
                                 }}
-                                className={`cal-span-bar${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${bar.continuesLeft ? " cont-left" : ""}${bar.continuesRight ? " cont-right" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                                className={`cal-span-bar${task.completed ? " done" : ""}${task.notionId ? " is-notion" : ""}${isTaskSynced(task) ? " is-synced" : ""}${bar.continuesLeft ? " cont-left" : ""}${bar.continuesRight ? " cont-right" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${resizingEdge ? ` is-resizing-${resizingEdge}` : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                                 style={{
                                   left: `calc(${(bar.colStart / 7) * 100}% + 3px)`,
                                   width: `calc(${(bar.colSpan / 7) * 100}% - 6px)`,
@@ -1807,7 +1899,11 @@ export function CalendarView({
                                 {isResizingSpan && (
                                   <span className="cal-span-resize-badge">{spanDays}d</span>
                                 )}
-                                {editable && !bar.continuesRight && renderSpanResizeHandle(bar.span)}
+                                {editable &&
+                                  renderSpanResizeHandles(bar.span, {
+                                    start: !bar.continuesLeft,
+                                    end: !bar.continuesRight,
+                                  })}
                               </div>
                             );
                           })}
@@ -1909,7 +2005,7 @@ export function CalendarView({
                   );
                   const isSpanPreview = Boolean(
                     daySpanResize?.active &&
-                      dayIso >= daySpanResize.startDate &&
+                      dayIso >= daySpanResize.previewStartDate &&
                       dayIso <= daySpanResize.previewEndDate,
                   );
                   return (
@@ -1923,6 +2019,7 @@ export function CalendarView({
                         const isResizingSpan = Boolean(
                           daySpanResize?.active && daySpanResize.taskId === span.task.id,
                         );
+                        const resizingEdge = isResizingSpan ? daySpanResize?.edge : undefined;
                         const isMovingPreview = Boolean(
                           movePreview && movePreview.task.id === span.task.id,
                         );
@@ -1934,11 +2031,13 @@ export function CalendarView({
                             key={span.task.id}
                             data-group-color={groupColorById.get(span.task.groupId) ?? "default"}
                             onPointerDown={(e) => beginTaskMoveDrag(e, span.task, span)}
+                            onPointerMove={editable ? handleResizeEdgePointerMove : undefined}
+                            onPointerLeave={editable ? handleResizeEdgePointerLeave : undefined}
                             onClick={() => {
                               if (justResizedRef.current) return;
                               onSelectTask(span.task);
                             }}
-                            className={`cal-pill${span.task.completed ? " done" : ""}${span.task.notionId ? " is-notion" : ""}${selectedTaskId === span.task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
+                            className={`cal-pill${span.task.completed ? " done" : ""}${span.task.notionId ? " is-notion" : ""}${selectedTaskId === span.task.id ? " is-selected" : ""}${isResizingSpan ? " is-resizing-span" : ""}${resizingEdge ? ` is-resizing-${resizingEdge}` : ""}${isMovingPreview ? " is-moving-preview" : ""}${isUnschedulingSource ? " is-dragging-source" : ""}`}
                           >
                             <button
                               type="button"
@@ -1952,7 +2051,11 @@ export function CalendarView({
                               }}
                             />
                             <span className="cal-pill-title">{span.task.title}</span>
-                            {editable && dayIso === span.endDate && renderSpanResizeHandle(span)}
+                            {editable &&
+                              renderSpanResizeHandles(span, {
+                                start: dayIso === span.startDate,
+                                end: dayIso === span.endDate,
+                              })}
                           </div>
                         );
                       })}
@@ -2164,9 +2267,9 @@ export function CalendarView({
         >
           <span className="cal-drag-ghost-title">{daySpanResize.taskTitle}</span>
           <span className="cal-drag-ghost-meta">
-            {daySpanResize.previewEndDate > daySpanResize.startDate
-              ? `${daySpanResize.startDate.slice(5)} → ${daySpanResize.previewEndDate.slice(5)} · ${diffDays(daySpanResize.startDate, daySpanResize.previewEndDate) + 1}d`
-              : `${daySpanResize.startDate.slice(5)} · 1d`}
+            {daySpanResize.previewEndDate > daySpanResize.previewStartDate
+              ? `${daySpanResize.previewStartDate.slice(5)} → ${daySpanResize.previewEndDate.slice(5)} · ${diffDays(daySpanResize.previewStartDate, daySpanResize.previewEndDate) + 1}d`
+              : `${daySpanResize.previewStartDate.slice(5)} · 1d`}
           </span>
         </div>
       )}

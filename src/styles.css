@@ -3469,29 +3469,41 @@ html[data-mode="dark"] .task-item.is-synced::after {
 .cal-span-resize-handle {
   position: absolute;
   top: 2px;
-  right: 2px;
   bottom: 2px;
-  width: 14px;
+  width: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: ew-resize;
   opacity: 0;
+  pointer-events: none;
   border-radius: 4px;
-  border: 1px solid transparent;
-  background: color-mix(in srgb, var(--note-bg) 88%, var(--note-accent) 12%);
-  transition: opacity 150ms ease, background 150ms ease, border-color 150ms ease, transform 150ms ease;
-  z-index: 2;
+  border: 1px solid color-mix(in srgb, var(--note-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--note-bg) 92%, var(--note-accent) 8%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  transition: opacity 140ms ease, background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  z-index: 5;
+}
+
+.cal-span-resize-handle.is-start {
+  left: 2px;
+  transform: translateX(-4px);
+}
+
+.cal-span-resize-handle.is-end {
+  right: 2px;
+  transform: translateX(4px);
 }
 
 .cal-span-bar .cal-span-resize-handle {
-  background: color-mix(in srgb, var(--note-accent) 26%, var(--note-bg));
+  background: color-mix(in srgb, var(--note-accent) 28%, var(--note-bg));
 }
 
-.cal-pill:hover .cal-sync-dot,
-.cal-span-bar:hover .cal-sync-dot,
-.cal-day-cell.is-hover-lifted .cal-pill.is-multiday-inline .cal-sync-dot {
-  margin-right: 16px;
+.cal-pill[data-resize-edge="end"] .cal-sync-dot,
+.cal-span-bar[data-resize-edge="end"] .cal-sync-dot,
+.cal-pill.is-resizing-end .cal-sync-dot,
+.cal-span-bar.is-resizing-end .cal-sync-dot {
+  margin-right: 18px;
   transition: margin-right 140ms ease;
 }
 
@@ -3499,22 +3511,29 @@ html[data-mode="dark"] .task-item.is-synced::after {
   width: 18px;
 }
 
-.cal-day-cell.is-hover-lifted .cal-pill.is-multiday-inline .cal-span-resize-handle {
-  opacity: 0.62;
-}
-
-.cal-pill:hover .cal-span-resize-handle,
-.cal-span-bar:hover .cal-span-resize-handle,
-.is-resizing-span .cal-span-resize-handle,
-.cal-span-resize-handle:focus-visible {
-  opacity: 0.94;
+.cal-pill[data-resize-edge="start"] .cal-span-resize-handle.is-start,
+.cal-span-bar[data-resize-edge="start"] .cal-span-resize-handle.is-start,
+.cal-pill.is-resizing-start .cal-span-resize-handle.is-start,
+.cal-span-bar.is-resizing-start .cal-span-resize-handle.is-start,
+.cal-span-resize-handle.is-start:focus-visible,
+.cal-pill[data-resize-edge="end"] .cal-span-resize-handle.is-end,
+.cal-span-bar[data-resize-edge="end"] .cal-span-resize-handle.is-end,
+.cal-pill.is-resizing-end .cal-span-resize-handle.is-end,
+.cal-span-bar.is-resizing-end .cal-span-resize-handle.is-end,
+.cal-span-resize-handle.is-end:focus-visible {
+  opacity: 0.96;
+  pointer-events: auto;
+  transform: translateX(0);
 }
 
 .cal-span-resize-handle:hover,
-.is-resizing-span .cal-span-resize-handle {
+.cal-pill.is-resizing-start .cal-span-resize-handle.is-start,
+.cal-span-bar.is-resizing-start .cal-span-resize-handle.is-start,
+.cal-pill.is-resizing-end .cal-span-resize-handle.is-end,
+.cal-span-bar.is-resizing-end .cal-span-resize-handle.is-end {
   opacity: 1;
-  background: color-mix(in srgb, var(--note-accent) 22%, var(--note-bg));
-  border-color: color-mix(in srgb, var(--note-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--note-accent) 24%, var(--note-bg));
+  border-color: color-mix(in srgb, var(--note-accent) 52%, transparent);
 }
 
 .cal-span-resize-handle svg {
@@ -3529,8 +3548,13 @@ html[data-mode="dark"] .task-item.is-synced::after {
   transition: transform 120ms ease;
 }
 
-.cal-span-resize-handle:hover svg,
-.is-resizing-span .cal-span-resize-handle svg {
+.cal-span-resize-handle.is-start:hover svg,
+.is-resizing-start .cal-span-resize-handle.is-start svg {
+  transform: translateX(-1.5px);
+}
+
+.cal-span-resize-handle.is-end:hover svg,
+.is-resizing-end .cal-span-resize-handle.is-end svg {
   transform: translateX(1.5px);
 }
 

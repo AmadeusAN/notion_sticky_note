@@ -5,6 +5,7 @@ import {
   applyDaySpanResizePreview,
   applyTaskMovePreview,
   clampResizeEndDate,
+  clampResizeStartDate,
   computeMovedDateRange,
   diffDays,
   getMonthGridDays,
@@ -120,6 +121,21 @@ describe("calendarLayout", () => {
       endDate: "2026-11-25",
       isMultiDay: false,
       isTimed: true,
+    });
+
+    expect(clampResizeStartDate("2026-11-23", "2026-11-27")).toBe("2026-11-23");
+    expect(clampResizeStartDate("2026-11-29", "2026-11-27")).toBe("2026-11-27");
+    const extendedStart = applyDaySpanResizePreview(extended, {
+      taskId: "s1",
+      startDate: "2026-11-25",
+      previewStartDate: "2026-11-22",
+      previewEndDate: "2026-11-27",
+    });
+    expect(extendedStart[0]).toMatchObject({
+      startDate: "2026-11-22",
+      endDate: "2026-11-27",
+      isMultiDay: true,
+      isTimed: false,
     });
   });
 
