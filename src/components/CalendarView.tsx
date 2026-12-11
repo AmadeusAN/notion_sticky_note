@@ -895,22 +895,15 @@ export function CalendarView({
       delete e.currentTarget.dataset.resizeEdge;
       return;
     }
-    if (targetEl?.closest(".cal-span-resize-handle.is-start")) {
-      e.currentTarget.dataset.resizeEdge = "start";
-      return;
-    }
-    if (targetEl?.closest(".cal-span-resize-handle.is-end")) {
-      e.currentTarget.dataset.resizeEdge = "end";
-      return;
-    }
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const fromLeft = e.clientX - rect.left;
     const fromRight = rect.right - e.clientX;
-    const threshold = Math.min(26, rect.width * 0.28);
-    if (fromRight <= threshold) {
+    const leftEdgeZone = Math.min(7, rect.width * 0.12);
+    const rightEdgeZone = Math.min(10, rect.width * 0.16);
+    if (fromRight <= rightEdgeZone) {
       e.currentTarget.dataset.resizeEdge = "end";
-    } else if (fromLeft <= threshold) {
+    } else if (fromLeft <= leftEdgeZone) {
       e.currentTarget.dataset.resizeEdge = "start";
     } else {
       delete e.currentTarget.dataset.resizeEdge;

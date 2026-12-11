@@ -1,6 +1,6 @@
 [package]
 name = "sticky-note"
-version = "1.0.13"
+version = "1.0.14"
 description = "Realistic Windows sticky note with Notion sync"
 authors = ["sticky-note"]
 license = "MIT"

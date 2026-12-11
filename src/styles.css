@@ -3470,7 +3470,7 @@ html[data-mode="dark"] .task-item.is-synced::after {
   position: absolute;
   top: 2px;
   bottom: 2px;
-  width: 16px;
+  width: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3486,13 +3486,15 @@ html[data-mode="dark"] .task-item.is-synced::after {
 }
 
 .cal-span-resize-handle.is-start {
-  left: 2px;
-  transform: translateX(-4px);
+  left: 1px;
+  width: 11px;
+  transform: translateX(-3px);
 }
 
 .cal-span-resize-handle.is-end {
-  right: 2px;
-  transform: translateX(4px);
+  right: 1px;
+  width: 12px;
+  transform: translateX(3px);
 }
 
 .cal-span-bar .cal-span-resize-handle {
@@ -3508,7 +3510,11 @@ html[data-mode="dark"] .task-item.is-synced::after {
 }
 
 .cal-day-cell.is-hover-lifted .cal-pill .cal-span-resize-handle {
-  width: 18px;
+  width: 12px;
+}
+
+.cal-day-cell.is-hover-lifted .cal-pill .cal-span-resize-handle.is-start {
+  width: 11px;
 }
 
 .cal-pill[data-resize-edge="start"] .cal-span-resize-handle.is-start,
